@@ -10,7 +10,7 @@ shows you how to use it.
 
 Start it
 --------
-Double-click "Spire Run Advisor v{{VERSION}}.exe". It opens the advisor in your
+Double-click "Spire Run Advisor.exe". It opens the advisor in your
 browser. Keep the small console window open; closing it quits the app.
 If Windows SmartScreen warns you, click "More info" then "Run anyway".
 
@@ -50,7 +50,7 @@ it shows the icon and asks you to name it, and it remembers your answer.
 
 Check the setup
 ---------------
-In PowerShell, in this folder:  & ".\Spire Run Advisor v{{VERSION}}.exe" --check
+In PowerShell, in this folder:  & ".\Spire Run Advisor.exe" --check
 
 Layout
 ------
@@ -93,7 +93,7 @@ runs in current_run.save; the advisor picks the right one by itself.
 
 Versions and updates
 --------------------
-The version is in the file name, the window title, and next to the name in
+The version is in the zip and folder name, the window title, and next to the name in
 the header. When a new version is out, a bar says so: press Update and the
 advisor downloads it from GitHub, checks it, swaps itself and restarts (your
 shortcuts, settings and co-op link carry over). More -> Check for updates

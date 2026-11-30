@@ -12,5 +12,3 @@ func startDetached(exe string) error {
 	cmd.Dir = filepath.Dir(exe)
 	return cmd.Start()
 }
-
-func retargetShortcuts(oldExe, newExe string) {}

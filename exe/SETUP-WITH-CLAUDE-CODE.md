@@ -4,7 +4,7 @@ The person who sent this folder wants Spire Run Advisor set up on this PC exactl
 
 ## What this is
 
-- A Slay the Spire 2 helper. One Windows program, `Spire Run Advisor v{{VERSION}}.exe`: no installer, no admin rights, nothing else to install.
+- A Slay the Spire 2 helper. One Windows program, `Spire Run Advisor.exe`: no installer, no admin rights, nothing else to install.
 - It serves a page at http://127.0.0.1:47823 (this PC only) and opens it in the default browser.
 - It reads the game's save folder `%APPDATA%\SlayTheSpire2\steam` and the game's log `%APPDATA%\SlayTheSpire2\logs\godot.log` to follow the run live. It never writes to either.
 - Its own files: settings in `%APPDATA%\SpireRunAdvisor\config.json`, overlay browser profile in `%LOCALAPPDATA%\SpireRunAdvisor\overlay-profile`.
@@ -35,7 +35,7 @@ $src = "<full path of the folder containing this file>"
 $dst = Join-Path $env:LOCALAPPDATA "Programs\Spire Run Advisor"
 New-Item -ItemType Directory -Force -Path $dst | Out-Null
 Copy-Item -Path (Join-Path $src "*") -Destination $dst -Force
-$exe = Join-Path $dst "Spire Run Advisor v{{VERSION}}.exe"
+$exe = Join-Path $dst "Spire Run Advisor.exe"
 Test-Path $exe
 ```
 

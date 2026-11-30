@@ -84,7 +84,7 @@ func openBrowser(url string) {
 	}
 	switch runtime.GOOS {
 	case "windows":
-		_ = exec.Command("rundll32", "url.dll,FileProtocolHandler", url).Start()
+		openURLWindows(url) // ShellExecute, the normal way apps open a link
 	case "darwin":
 		_ = exec.Command("open", url).Start()
 	default:
@@ -147,6 +147,33 @@ func runningCopy() (ours, same bool) {
 var tokenVal = regexp.MustCompile(`__ADVISOR_EXE=\{token:"([0-9a-f]+)"`)
 
 // Asks the copy that's already running to open its overlay.
+// Asks the copy that's running to close so this one can take over (the polite way; v1.16+).
+func askRunningToQuit() error {
+	c := http.Client{Timeout: 5 * time.Second}
+	resp, err := c.Get(origin + "/")
+	if err != nil {
+		return err
+	}
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	resp.Body.Close()
+	m := tokenVal.FindSubmatch(b)
+	if m == nil {
+		return fmt.Errorf("no token")
+	}
+	req, _ := http.NewRequest("POST", origin+"/api/handoff", strings.NewReader("{}"))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Advisor-Token", string(m[1]))
+	r2, err := c.Do(req)
+	if err != nil {
+		return err
+	}
+	r2.Body.Close()
+	if r2.StatusCode != 200 {
+		return fmt.Errorf("the running copy answered %d", r2.StatusCode)
+	}
+	return nil
+}
+
 func askRunningForOverlay() error {
 	c := http.Client{Timeout: 5 * time.Second}
 	resp, err := c.Get(origin + "/")
@@ -442,8 +469,10 @@ func main() {
 			return
 		}
 		fmt.Println("An older copy of Spire Run Advisor is running. Swapping it for v" + version + "...")
-		if kerr := stopOldCopy(); kerr != nil {
-			fmt.Println("Couldn't close it by itself: " + kerr.Error())
+		if herr := askRunningToQuit(); herr != nil { // older versions don't know how to hand over
+			if kerr := stopOldCopy(); kerr != nil {
+				fmt.Println("Couldn't close it by itself: " + kerr.Error())
+			}
 		}
 		for i := 0; i < 24 && err != nil; i++ {
 			time.Sleep(250 * time.Millisecond)
@@ -510,6 +539,14 @@ func main() {
 	})
 	mux.HandleFunc("/api/cctest", api("POST", handleCCTest))
 	mux.HandleFunc("/api/relay", api("POST", handleRelay))
+	mux.HandleFunc("/api/handoff", api("POST", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, 200, map[string]any{"ok": true})
+		go func() { // a newer copy is taking over
+			time.Sleep(300 * time.Millisecond)
+			fmt.Println("A newer version took over. This window can close.")
+			os.Exit(0)
+		}()
+	}))
 	mux.HandleFunc("/api/update", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == "POST" {
 			api("POST", handleUpdateRun)(w, r)

@@ -4,10 +4,11 @@ package main
 //
 // The advisor asks GitHub for the latest release. If it's newer, the page offers an Update
 // button. Clicking it downloads the release zip, checks its SHA-256 against the one GitHub
-// lists for the file, unpacks the new exe next to this one, points your shortcuts at it and
-// starts it. The new copy takes over from this one (as it always does when a newer version
-// starts) and then deletes the old exe. Settings and the co-op link live in %AppData%, so
-// nothing is lost.
+// lists for the file, and puts the new exe in place of this one under the same name
+// ("Spire Run Advisor.exe", so shortcuts keep working). Windows lets a running exe be renamed
+// but not overwritten, so this one steps aside as "….old.exe" first. The new copy then starts,
+// asks this one to close, and deletes the .old file. Settings and the co-op link live in
+// %AppData%, so nothing is lost.
 
 import (
 	"archive/zip"
@@ -214,7 +215,9 @@ func installUpdate(latest, zurl, sha string) (string, error) {
 		return "", err
 	}
 	dir := filepath.Dir(self)
-	newExe := ""
+	target := filepath.Join(dir, "Spire Run Advisor.exe")
+	var exeData []byte
+	extras := map[string][]byte{}
 	for _, f := range zr.File {
 		base := filepath.Base(f.Name)
 		low := strings.ToLower(base)
@@ -225,13 +228,6 @@ func installUpdate(latest, zurl, sha string) (string, error) {
 		if !isExe && low != "readme.txt" && low != "setup-with-claude-code.md" {
 			continue
 		}
-		dst := filepath.Join(dir, base)
-		if isExe {
-			if strings.EqualFold(dst, self) {
-				return "", errors.New("the new version has the same file name as this one.")
-			}
-			newExe = dst
-		}
 		rc, err := f.Open()
 		if err != nil {
 			return "", err
@@ -241,19 +237,41 @@ func installUpdate(latest, zurl, sha string) (string, error) {
 		if err != nil {
 			return "", err
 		}
-		tmp := dst + ".part"
-		if err := os.WriteFile(tmp, b, 0o755); err != nil {
-			return "", errors.New("couldn't write to the advisor's folder (" + err.Error() + ").")
+		if isExe {
+			exeData = b
+		} else {
+			extras[base] = b
 		}
-		_ = os.Remove(dst)
-		if err := os.Rename(tmp, dst); err != nil {
+	}
+	if exeData == nil {
+		return "", errors.New("the zip had no exe in it.")
+	}
+	part := target + ".part"
+	if err := os.WriteFile(part, exeData, 0o755); err != nil {
+		return "", errors.New("couldn't write to the advisor's folder (" + err.Error() + ").")
+	}
+	if strings.EqualFold(self, target) { // step aside: a running exe can be renamed, not replaced
+		old := strings.TrimSuffix(target, ".exe") + ".old.exe"
+		_ = os.Remove(old)
+		if err := os.Rename(self, old); err != nil {
+			_ = os.Remove(part)
+			return "", errors.New("couldn't move the old version aside (" + err.Error() + ").")
+		}
+		if err := os.Rename(part, target); err != nil {
+			_ = os.Rename(old, self) // put it back
+			_ = os.Remove(part)
+			return "", err
+		}
+	} else {
+		_ = os.Remove(target)
+		if err := os.Rename(part, target); err != nil {
 			return "", err
 		}
 	}
-	if newExe == "" {
-		return "", errors.New("the zip had no exe in it.")
+	for name, b := range extras {
+		_ = os.WriteFile(filepath.Join(dir, name), b, 0o644)
 	}
-	retargetShortcuts(self, newExe)
+	newExe := target
 	return newExe, nil
 }
 
@@ -265,13 +283,14 @@ func cleanOldExes() {
 	}
 	dir := filepath.Dir(self)
 	matches, _ := filepath.Glob(filepath.Join(dir, "Spire Run Advisor v*.exe"))
+	matches = append(matches, filepath.Join(dir, "Spire Run Advisor.old.exe"))
 	for i := 0; i < 20; i++ { // the old copy may still be closing
 		left := 0
 		for _, m := range matches {
 			if strings.EqualFold(m, self) {
 				continue
 			}
-			if !newerVer(version, filepath.Base(m)) {
+			if !strings.HasSuffix(m, ".old.exe") && !newerVer(version, filepath.Base(m)) {
 				continue
 			}
 			if _, err := os.Stat(m); err != nil {

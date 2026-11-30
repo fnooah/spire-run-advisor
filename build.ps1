@@ -6,7 +6,7 @@ python tools\bundle.py
 $name = "Spire Run Advisor v$v"
 New-Item -ItemType Directory -Force "dist\$name" | Out-Null
 Push-Location exe
-go build -ldflags "-s -w -X main.version=$v" -o "..\dist\$name\$name.exe" .
+go build -trimpath -ldflags "-X main.version=$v" -o "..\dist\$name\Spire Run Advisor.exe" .
 Pop-Location
 foreach ($f in "README.txt","SETUP-WITH-CLAUDE-CODE.md") { (Get-Content "exe\$f" -Raw).Replace("{{VERSION}}",$v) | Set-Content "dist\$name\$f" }
 Write-Host "Built dist\$name"
