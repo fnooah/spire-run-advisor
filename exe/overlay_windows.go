@@ -205,7 +205,7 @@ func hotkeysFree() (o, x, checked bool) {
 // Hides the overlay when a fight starts and brings it back when it ends (unless you turned that off).
 func overlayCombat(inFight bool) {
 	cfgMu.Lock()
-	keep := cfg.OvlKeepInFights
+	keep := cfg.OvlKeepInFights || (cfg.CombatTips && inFight) // combat tips need it in fights
 	cfgMu.Unlock()
 	if keep {
 		return

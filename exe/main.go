@@ -49,6 +49,7 @@ type config struct {
 	OvlAlpha               int    `json:",omitempty"`
 	OvlKeepInFights        bool   `json:",omitempty"` // false: the overlay hides during fights
 	NoAutoRead             bool   `json:",omitempty"` // false: card rewards are read from the screen by themselves
+	CombatTips             bool   `json:",omitempty"` // read the fight each turn and suggest a play
 	RelayCode              string `json:",omitempty"` // co-op link: the code your group shares
 	RelayURL               string `json:",omitempty"` // a different ntfy server, if you host your own
 }
@@ -233,7 +234,7 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	cfgMu.Lock()
 	defer cfgMu.Unlock()
 	writeJSON(w, 200, map[string]any{"hasKey": cfg.APIKey != "", "model": cfg.Model, "keyHint": keyHint(cfg.APIKey),
-		"engine": engine, "ccPath": cc, "pref": cfg.Engine, "version": version, "ovlAlpha": cfg.OvlAlpha, "ovlKeepFights": cfg.OvlKeepInFights, "autoRead": !cfg.NoAutoRead, "os": runtime.GOOS})
+		"engine": engine, "ccPath": cc, "pref": cfg.Engine, "version": version, "ovlAlpha": cfg.OvlAlpha, "ovlKeepFights": cfg.OvlKeepInFights, "autoRead": !cfg.NoAutoRead, "combatTips": cfg.CombatTips, "os": runtime.GOOS})
 }
 
 func handleKey(w http.ResponseWriter, r *http.Request) {

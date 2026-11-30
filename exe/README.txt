@@ -78,6 +78,12 @@ It stays linked between sessions. The run goes through ntfy.sh (a free relay,
 no account) encrypted with your code, so the relay only sees scrambled data.
 No link? The host can still use More -> Share run and teammates press Ctrl+V.
 
+Combat tips (off by default): tick "Combat tips" at the top of the overlay (or
+in More). In fights the overlay stays up, and at the start of each of your
+turns the advisor reads the screen and suggests what to play, in order. It
+uses Claude Code (or your API key) once per turn, so it counts against your
+usage. It's a suggestion: check it against the screen.
+
 Chests: when you walk into a treasure room the advisor reads the screen a few
 seconds later. If the chest is still closed, open it and press Read screen. It
 says take or skip, and in co-op it suggests which player each relic suits best

@@ -340,6 +340,7 @@ func handleOvlSettings(w http.ResponseWriter, r *http.Request) {
 		Alpha *int  `json:"alpha"`
 		Keep  *bool `json:"keepInFights"`
 		Auto  *bool `json:"autoRead"`
+		CT    *bool `json:"combatTips"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil {
 		fail(w, 400, "invalid_request", "Bad request")
@@ -362,17 +363,30 @@ func handleOvlSettings(w http.ResponseWriter, r *http.Request) {
 	if in.Auto != nil {
 		cfg.NoAutoRead = !*in.Auto
 	}
+	ctOn := false
+	if in.CT != nil {
+		cfg.CombatTips = *in.CT
+		ctOn = *in.CT
+	}
 	a, keep := cfg.OvlAlpha, cfg.OvlKeepInFights
 	err := saveCfg()
 	cfgMu.Unlock()
 	if in.Alpha != nil {
 		setOverlayAlpha(a)
 	}
+	if in.CT != nil {
+		lv.Lock()
+		inFight := lv.enc != ""
+		lv.Unlock()
+		if inFight {
+			go overlayCombat(!ctOn) // show it again mid-fight when tips turn on
+		}
+	}
 	if err != nil {
 		fail(w, 500, "upstream_error", "Couldn't save the setting: "+err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"alpha": a, "keepInFights": keep, "autoRead": !cfg.NoAutoRead})
+	writeJSON(w, 200, map[string]any{"alpha": a, "keepInFights": keep, "autoRead": !cfg.NoAutoRead, "combatTips": cfg.CombatTips})
 }
 
 // Card rewards get read automatically only when there's a way to read them.
@@ -385,4 +399,11 @@ func autoReadOn() bool {
 	}
 	engine, _ := currentEngine()
 	return engine != ""
+}
+
+// Combat tips: off unless the player ticks the box.
+func combatTipsOn() bool {
+	cfgMu.Lock()
+	defer cfgMu.Unlock()
+	return cfg.CombatTips
 }

@@ -209,6 +209,8 @@ h3{font:600 12px/1.2 var(--body);text-transform:uppercase;letter-spacing:.06em;c
 .choices li.bestc::marker{color:var(--accent);font-weight:700}
 .choices li.bestc b{color:var(--accent)}
 .choices li.blocked{opacity:.6}
+.ovl-ct{margin-top:4px;font-size:12.5px}.ovl-ct label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+#roomNow#roomNow .combatplan li{font-size:14px;margin-bottom:3px}
 .updbar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;margin:0 16px 10px;padding:8px 12px;border:1px solid var(--accent);border-radius:10px;background:color-mix(in srgb,var(--accent) 10%,transparent)}.updbar[hidden]{display:none}html.overlay .updbar{display:none}
 html.overlay #advice.empty{display:none!important}
 .party-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
@@ -701,6 +703,7 @@ html.overlay #v-advisor .room .hero-verdict{font-size:22px}
           <label class="mode" for="coop"><input type="checkbox" id="coop"> Co-op run</label>
           <label class="mode" for="asc">Ascension <select id="asc"><option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option><option value="9">9</option><option value="10">10</option></select></label>
         </div>
+        <label class="mode exeonly" for="combatTipsMain"><input type="checkbox" id="combatTipsMain" data-combattips> Combat tips in fights <span class="muted small">(reads each turn; off by default)</span></label>
         <label class="mode" for="themeSel">Look <select id="themeSel"><option value="spire">Spire (dark)</option><option value="light">Light</option></select></label>
         <div class="menu-row"><button class="btn" id="copyBtn" type="button">Copy run for Claude</button><button class="btn" id="newRunBtn" type="button">New run</button><button class="btn" id="shareRunBtn" type="button" hidden title="Copies a code your co-op teammates paste into their advisor (Ctrl+V)">Share run</button><button class="btn exeonly" id="statusBtn" type="button">Status</button><button class="btn exeonly" id="updCheck" type="button">Check for updates</button></div>
         <div class="relaybox" id="relayBox"></div>

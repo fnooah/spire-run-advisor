@@ -133,7 +133,9 @@ type relayRun struct {
 // Only what the advisor reads, so the message stays small.
 func trimSave(text string) ([]byte, string, int) {
 	var d map[string]any
-	if json.Unmarshal([]byte(text), &d) != nil {
+	dec := json.NewDecoder(strings.NewReader(text))
+	dec.UseNumber() // Steam ids are too big for float64; keep every number exactly as written
+	if dec.Decode(&d) != nil {
 		return nil, "", 0
 	}
 	t := map[string]any{}
@@ -152,8 +154,10 @@ func trimSave(text string) ([]byte, string, int) {
 		}
 	}
 	ai := 0
-	if f, ok := d["current_act_index"].(float64); ok {
-		ai = int(f)
+	if f, ok := d["current_act_index"].(json.Number); ok {
+		if n, err := f.Int64(); err == nil {
+			ai = int(n)
+		}
 	}
 	if h, ok := d["map_point_history"].([]any); ok {
 		out := make([]any, len(h))

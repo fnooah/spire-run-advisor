@@ -46,7 +46,7 @@ function roomFromSave(d, me, R, prev, sameRun){
   R.roomAs = sameRoom ? prev.roomAs||null : null;
   R.evNow = null;
   const pr = d.pre_finished_room, hist = d.map_point_history||[], lastAct = hist[hist.length-1]||[], lastPt = lastAct[lastAct.length-1];
-  const st = lastPt?.player_stats?.find(ps=>ps.player_id===me.net_id) || lastPt?.player_stats?.[0];
+  const st = lastPt?.player_stats?.find(ps=>(typeof sameId==='function' ? sameId(ps.player_id, me.net_id) : String(ps.player_id)===String(me.net_id))) || lastPt?.player_stats?.[0];
   if (pr?.room_type==="event" && pr.event_id){
     const inHist = lastPt?.rooms?.some(r=>r.model_id===pr.event_id);
     const done = inHist && st && ((st.event_choices||[]).length || (st.ancient_choice||[]).some(c=>c.was_chosen));
@@ -351,7 +351,8 @@ function renderRoomNow(a){
   const box = $("roomNow"), nudge = $("routeNudge"), R = run(), M = R.map;
   if (R.ended && R.floor){ box.hidden = true; box.innerHTML = ""; nudge.hidden = true; $("advice").classList.remove("hasroom"); return; } // run over: the log-it card takes the spot
   if (R.pickNow && M && R.pickNow.at!=null && R.pickNow.at !== M.visited.length) R.pickNow = null; // moved on
-  let html = typeof pickNowHTML==="function" ? pickNowHTML(a) : "";
+  let html = S.ui.combatTips && typeof EXL!=="undefined" && EXL.enc && typeof combatHTML==="function" ? combatHTML() : "";
+  if (!html) html = typeof pickNowHTML==="function" ? pickNowHTML(a) : "";
   if (!html) html = typeof pendHTML==="function" ? pendHTML() : "";
   const ev = R.evNow, cur = M ? curNode(M) : null, ct = M && cur ? roomTypeNow(M, R) : null;
   if (html){ /* finish the relic pick first */ }

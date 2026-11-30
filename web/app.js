@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.12";
+const APP_VERSION = "1.14";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -121,6 +121,7 @@ function exeSample(){
 }
 async function exeRefresh(){
   try { P.exe = await exeApi("/api/status"); } catch(e){ P.exe = {hasKey:false, err:e.message}; }
+  if (P.exe && P.exe.combatTips!=null && !!P.exe.combatTips!==!!S.ui.combatTips) exeApi("/api/ovl", {combatTips: !!S.ui.combatTips}).catch(()=>{}); // keep the exe's copy of the setting in step
   if (P.exe.engine){ P.sample = exeSample(); P.imgOK = true; P.imgTypes = null; P.imgMax = 5; } else { P.sample = null; P.imgOK = false; }
   P.ready = true; render(); renderExe();
 }
@@ -191,6 +192,7 @@ function roomChanged(){ // you moved on: drop the last screen read's message and
   if (EXL.roomKey && EXL.roomKey!==key){ if (SHOT.msg && !SHOT.busy) shotStatus(""); R.pickNow = null;
     if (R.offers.length && !R.offersFromSave) { R.offers = []; R.offerUpg = {}; } }
   EXL.roomKey = key;
+  if (!EXL.enc && R.combatNow) R.combatNow = null; // the fight is over
 }
 // ---- co-op guest: the host's PC keeps current_run_mp.save, so a guest's run is rebuilt from its own game log ----
 function guestTeam(players, meId){
@@ -245,9 +247,12 @@ async function loadSharedRun(code){
 // The host's run (pasted, or sent through the co-op link): load this PC's player from it.
 function applyHostRun(text, o){
   const meId = EXL.localId || LIVE.steamId; if (meId) LIVE.steamId = meId;
-  let d; try { d = JSON.parse(text); } catch(e){ return false; }
-  if (meId && !(d.players||[]).some(p=>String(p.net_id)===String(meId))){ if (!o.quiet) toast("You're not in that run"); return false; }
+  let d; try { d = parseSave(text); } catch(e){ return false; }
+  const mine = meId ? findPlayer(d.players, meId) : null;
+  if (meId && !mine){ if (!o.quiet) toast("You're not in that run"); return false; }
+  if (mine && String(mine.net_id)!==String(meId)) text = JSON.stringify({...d, players: d.players.map(p=>p===mine ? {...p, net_id:String(meId)} : p)});
   if (!importSave(text, "host run", {live:true})){ if (!o.quiet) toast("That isn't a run code"); return false; }
+  if (meId) S.ui.netId = String(meId); // the exact id from this PC (an older host may have sent it rounded)
   if (!o.quiet) toast(`Loaded your ${CLASSES[S.cls]?.label||""} from the host's run`);
   const seed = d.seed || d.rng?.seed;
   if (S.live?.guest) S.live = {...S.live, pasted: seed, guest: seed};
@@ -299,7 +304,7 @@ function trackMate(e){
 function partyList(){
   const R = run(), out = [];
   if (lastSave && lastSave.players.length>1){
-    lastSave.players.forEach((p,i)=>{ if (String(p.net_id)===String(S.ui.netId)) return; const cls = strip(p.character_id).toLowerCase(); if (!CLASSES[cls]) return;
+    lastSave.players.forEach((p,i)=>{ if (sameId(p.net_id, S.ui.netId)) return; const cls = strip(p.character_id).toLowerCase(); if (!CLASSES[cls]) return;
       const r = playerRun(p), log = R.mates?.[String(p.net_id)];
       out.push({label: i===0 ? "Host" : `Player ${i+1}`, cls, r, hp:p.current_hp, maxhp:p.max_hp, gold:p.gold, pots:(p.potions||[]).length, slots:p.max_potion_slot_count, src:"save"}); });
     return out;
@@ -330,7 +335,7 @@ function renderParty(){
 }
 // A change the game logged between save writes: rewards, potions, card picks.
 function applyLiveEvent(e){
-  const R = run(), guest = !!S.live?.guest, mine = guest ? String(e.p)===String(S.ui.netId) : (!lastSave || lastSave.players.length<2 || String(e.p)===String(S.ui.netId));
+  const R = run(), guest = !!S.live?.guest, mine = guest ? sameId(e.p, S.ui.netId) : (!lastSave || lastSave.players.length<2 || sameId(e.p, S.ui.netId));
   if (e.p && !mine) return trackMate(e);
   if (guest && e.k==="room" && e.room!=="Merchant") clearShop(R);
   if (guest && e.k==="room") return true;
@@ -399,6 +404,21 @@ async function exeCapture(){
   try { const j = await exeApi("/api/capture", {}); EXL.shotSeen = Math.max(EXL.shotSeen||0, j.id); exeTakeShot(j.id, 0); }
   catch(e){ shotStatus(e.message || "Couldn't read the screen.", true); }
 }
+// ---- combat tips (optional, off by default) ----
+async function setCombatTips(on){
+  S.ui.combatTips = !!on; save(); render(); if (OVERLAY) renderOverlayBar();
+  if (EXE) try { await exeApi("/api/ovl", {combatTips: !!on}); } catch(e){}
+  toast(on ? "Combat tips on: each turn the advisor reads the fight and suggests a play" : "Combat tips off");
+}
+document.addEventListener("change", e=>{ const t = e.target; if (t.dataset && t.dataset.combattips!=null) setCombatTips(t.checked); });
+function combatHTML(){
+  const R = run(), c = R.combatNow, fresh = c && (Date.now()-c.at < 3*60*1000) && (!c.enc || c.enc===EXL.enc);
+  const head = `<div class="room-h"><span class="eyebrow">Fight${EXL.enc?` · ${esc(ENC_NAME(EXL.enc))}`:""}</span><b>This turn</b></div>`;
+  if (!fresh) return head + `<p class="small muted" style="margin:6px 0">${SHOT.busy ? "Reading the fight…" : P.sample ? "Your turn plan shows up here when your turn starts. Press Read screen (Ctrl+Shift+X) to read it now." : "Set up screenshot reading (top right) to get turn plans."}</p>`;
+  return head + `<ol class="choices combatplan">${c.plan.map((x,i)=>`<li${i===0?' class="bestc"':""}>${esc(x)}</li>`).join("")}</ol>
+    ${c.why?`<p class="small reason" style="margin:4px 0 0">${esc(c.why)}</p>`:""}${c.danger?`<p class="small neg" style="margin:4px 0 0">${esc(c.danger)}</p>`:""}
+    <p class="small muted" style="margin:4px 0 0">Read ${Math.max(0,Math.round((Date.now()-c.at)/1000))}s ago. The plan is a suggestion: check it against the screen.</p>`;
+}
 // ---- one-click updates (from the GitHub Releases page) ----
 const UPD = {info:null, busy:false, msg:""};
 async function updCheck(force){
@@ -452,6 +472,7 @@ function renderOverlayBar(){
   const U = S.ui;
   bar.innerHTML = `<div class="ovl-row"><span class="livedot${live?" on":""}" aria-hidden="true"></span><b>${esc(CLASSES[S.cls].label)}</b><span>${R.hp}/${R.maxhp} HP</span><span>${R.gold} Gold</span>${R.floor?`<span>Floor ${R.floor}</span>`:""}
     <span class="ovl-acts">${P.sample?`<button class="mini primary" type="button" data-capture title="Or press Ctrl+Shift+X in the game">Read screen</button>`:""}<button class="mini" type="button" data-ovlset aria-expanded="${!!EXL.setOpen}" title="Overlay settings">⚙</button></span></div>
+    <div class="ovl-ct"><label title="Off by default. In fights it reads your screen each turn and suggests what to play (uses Claude Code or your API key each turn)."><input type="checkbox" data-combattips ${S.ui.combatTips?"checked":""}> Combat tips</label></div>
     ${UPD.msg ? `<div class="ovl-stat" role="status">${esc(UPD.msg)}</div>` : UPD.info?.newer && S.ui.updSkip!==UPD.info.latest ? `<div class="ovl-stat">v${esc(UPD.info.latest)} is out. <button class="mini primary" type="button" data-updrun>Update</button> <button class="mini" type="button" data-updskip>Not now</button></div>` : ""}
     ${EXL.enc?`<div class="ovl-where">Fighting <b>${esc(ENC_NAME(EXL.enc))}</b></div>`:""}
     ${SHOT.msg?`<div class="ovl-stat${SHOT.err?" neg":""}" role="status">${esc(SHOT.msg)}${SHOT.busy?` <button class="mini" type="button" data-shotcancel>Stop</button>`:""}</div>`:""}
@@ -991,7 +1012,7 @@ function renderRunBar(){
 function renderShell(){
   $("classes").innerHTML = Object.entries(CLASSES).map(([k,v])=>`<button class="cls" type="button" data-cls="${k}" aria-pressed="${S.cls===k}">${v.label}</button>`).join("");
   document.documentElement.dataset.cls = S.cls;
-  $("coop").checked = !!S.coop; $("asc").value = String(S.asc);
+  $("coop").checked = !!S.coop; $("asc").value = String(S.asc); if ($("combatTipsMain")) $("combatTipsMain").checked = !!S.ui.combatTips;
   const isRef = REF_VIEWS.includes(S.view);
   if (isRef) S.ui.refView = S.view;
   document.querySelectorAll("[data-view]").forEach(b=>b.setAttribute("aria-pressed", b.dataset.view===S.view || (b.dataset.view==="ref" && isRef)));
@@ -1060,7 +1081,7 @@ function asPlayer(cls, R, fn){ // score as if this were that player's run
 }
 function coopRelicSplit(items){
   if (!S.coop || !lastSave || lastSave.players.length<2 || !items.length) return null;
-  const ps = lastSave.players.map((p,i)=>{ const cls = strip(p.character_id).toLowerCase(), me = String(p.net_id)===String(S.ui.netId);
+  const ps = lastSave.players.map((p,i)=>{ const cls = strip(p.character_id).toLowerCase(), me = sameId(p.net_id, S.ui.netId);
     return CLASSES[cls] ? {cls, me, label: me ? "You" : i===0 ? "Host" : `Player ${i+1}`, R: me ? run() : playerRun(p)} : null; }).filter(Boolean);
   if (!ps.some(p=>p.me)) return null;
   const cells = [];
@@ -1441,13 +1462,24 @@ const strip = id => String(id||"").replace(/^[A-Z]+\./,"");
 let lastSave = null;
 function pickMe(players){
   const sid = LIVE.steamId;
-  return (sid && players.find(p=>String(p.net_id)===sid || String(p.id)===sid))
-    || players.find(p=>p.net_id!=null && p.net_id===S.ui.netId)
+  return (sid && (findPlayer(players, sid) || players.find(p=>String(p.id)===sid)))
+    || players.find(p=>p.net_id!=null && sameId(p.net_id, S.ui.netId))
     || (players.length===1 ? players[0] : players.find(p=>strip(p.character_id||p.character).toLowerCase()===S.cls))
     || players[0];
 }
+// Steam ids (17 digits) are too big for JavaScript numbers and would come out rounded, so the
+// player wouldn't match; keep any number that long as text.
+const sameId = (a, b) => a!=null && b!=null && String(a)===String(b);
+// This PC's player in a run: the exact Steam id, or (from an older host that rounded the ids) the only near match.
+function findPlayer(players, id){
+  if (id==null || !players) return null;
+  const exact = players.find(p=>sameId(p.net_id, id)); if (exact) return exact;
+  const near = players.filter(p=>String(p.net_id).length>=15 && Number(p.net_id)===Number(id));
+  return near.length===1 ? near[0] : null;
+}
+function parseSave(text){ return JSON.parse(String(text).replace(/([:\[,]\s*)(-?\d{16,})(?=\s*[,}\]])/g, '$1"$2"')); }
 function importSave(text, fileName, opts={}){
-  let d; try { d = JSON.parse(text); } catch(e){ if (!opts.live) toast("That file isn't a Slay the Spire 2 save"); return false; }
+  let d; try { d = parseSave(text); } catch(e){ if (!opts.live) toast("That file isn't a Slay the Spire 2 save"); return false; }
   if (!Array.isArray(d.players) || !d.players.length){ if (!opts.live) toast("No run found in that file. Pick current_run.save (solo) or current_run_mp.save (co-op)"); return false; }
   lastSave = d;
   const me = pickMe(d.players);
@@ -1500,7 +1532,7 @@ function applySavePlayer(d, me, opts={}){
   }
   // a card reward that hasn't been picked yet
   const hist = d.map_point_history||[], lastAct = hist[hist.length-1]||[], lastPt = lastAct[lastAct.length-1];
-  const stats = lastPt?.player_stats?.find(ps=>ps.player_id===me.net_id) || lastPt?.player_stats?.[0];
+  const stats = lastPt?.player_stats?.find(ps=>sameId(ps.player_id, me.net_id)) || lastPt?.player_stats?.[0];
   const choices = stats?.card_choices||[];
   let fromSave = false;
   if (choices.length && !choices.some(c=>c.was_picked)){
@@ -1550,7 +1582,7 @@ function applySavePlayer(d, me, opts={}){
 }
 function switchSavePlayer(){
   if (!lastSave) return;
-  const ps = lastSave.players, i = ps.findIndex(p=>p.net_id===S.ui.netId), next = ps[(i+1)%ps.length];
+  const ps = lastSave.players, i = ps.findIndex(p=>sameId(p.net_id, S.ui.netId)), next = ps[(i+1)%ps.length];
   S.ui.netId = next.net_id; LIVE.steamId = null; applySavePlayer(lastSave, next);
 }
 
@@ -1642,7 +1674,7 @@ async function pollHistory(){
     for (const n of names){
       if (LIVE.seenRuns.has(n)) continue;
       LIVE.seenRuns.add(n);
-      const rec = runToRecord(JSON.parse(await LIVE.fs.readFile(`${LIVE.histDir}/${n}`,"utf8")));
+      const rec = runToRecord(parseSave(await LIVE.fs.readFile(`${LIVE.histDir}/${n}`,"utf8")));
       if (!rec) continue;
       if (!historyList().some(h=>h.date===rec.date)) await addHistory(rec);
       if (S.runs[rec.cls]?.seed===rec.seed) S.runs[rec.cls] = blankRun(rec.cls);
@@ -1670,7 +1702,7 @@ async function importPastRuns(){
     const have = new Set(historyList().map(h=>h.date)); let added = 0, i = 0;
     for (const n of names){
       i++; btn.textContent = `Importing ${i}/${names.length}…`;
-      try { const rec = runToRecord(JSON.parse(await LIVE.fs.readFile(`${LIVE.histDir}/${n}`,"utf8"))); if (rec && !rec.abandoned && !have.has(rec.date)){ await addHistory(rec); have.add(rec.date); added++; } } catch(e){}
+      try { const rec = runToRecord(parseSave(await LIVE.fs.readFile(`${LIVE.histDir}/${n}`,"utf8"))); if (rec && !rec.abandoned && !have.has(rec.date)){ await addHistory(rec); have.add(rec.date); added++; } } catch(e){}
     }
     toast(`Imported ${added} past run${added===1?"":"s"}.`); render();
   } finally { btn.disabled = false; btn.textContent = "Import past runs from the game"; }
@@ -1757,6 +1789,10 @@ async function readShot(blob){
   const relics = RELICS.filter(r=>r.pool==="shared"||r.pool===S.cls||r.pool==="ancient").map(r=>r.name).join(", ");
   const pots = POTIONS.map(p=>p.name).join(", ");
   const evs = EVENTS.map(e=>e.name).join(", ");
+  const wantCombat = !!S.ui.combatTips;
+  const ca = wantCombat ? analyze() : null, R0 = run();
+  const combatAsk = wantCombat ? `
+If the screen is a fight ("combat") and it's the player's turn, also fill "combat" with a plan for THIS turn: read the hand (card names, costs, upgraded), the energy left, every enemy's HP, Block and intent (with damage), the player's HP and Block, and any potions in the top bar. Give "plan": the cards to play in order (and potions only if they're worth it now), each as a short instruction with its target, ending with "End turn"; "why": one or two sentences; "danger": the damage the player takes after this plan if it's still a lot, else null. Play to win the fight with the least HP lost; take a free kill or a big Block when it matters. The player's deck: ${R0.strikes} Strikes, ${R0.defends} Defends, ${Object.entries(R0.deck).map(([id,n])=>(BY[id]?.name||id)+(n>1?" x"+n:"")).join(", ")||"no other cards"}; relics: ${R0.relics.map(id=>BY[id]?.name).filter(Boolean).join(", ")||"starter"}; build: ${ca.lead?ENGINES[S.cls][ca.lead][0]:"undecided"}.${S.coop?" It's a co-op fight: teammates fight the same enemies, so focus the enemy that threatens the party most.":""}` : "";
   const prompt = `You are reading a screenshot from Slay the Spire 2 for a ${CLASSES[S.cls].label} player.
 Identify which screen it is and every card, relic or potion being offered. Prefer exact names from these lists; if an item isn't in them, give its name exactly as shown:
 CARDS: ${names}
@@ -1768,8 +1804,8 @@ For a shop (the Merchant): list EVERY item for sale, usually 7 cards (5 class ca
 For every relic and potion, also give "box": its icon's position as [left, top, right, bottom] on Image 1 (the whole screen), each from 0 to 1000 (0,0 = top-left corner, 1000,1000 = bottom-right), drawn tight around the icon only (not the price).
 Cards show their name on the card. Relics and potions are shown only as icons: set "sure": true only when the name is printed on screen (for example in a tooltip). If you only recognize the icon, give your best guess with "sure": false. If you can't tell at all, use "" as the name. Always describe a relic or potion icon in a few words in "icon" (colors, shape).
 Include the player's Gold and HP (current/max) if visible in the top bar. For an event (a story screen with dialogue options), give its title and every option's title and effect text, and mark options that are greyed out as locked; items can be empty.
-Screens: "card_reward" = pick 1 of a few new cards after a fight. "rewards" = the list of rewards after a fight (Gold, potions, relics): list the relics and potions as items. "relic_choice" = pick one of several relics (boss relic, Ancient-like choice not from an Ancient). "treasure" = a treasure room chest: if it is open, list every relic in or above it as items; if it is still closed, items stay empty. "ancient" = an Ancient (Neow and others) offering relics or blessings. "card_select" = a grid of the player's own cards with an instruction such as "Choose a card to Remove / Upgrade / Transform / Enchant / Copy": fill "select" with the instruction, its purpose, the enchantment's name if it names one, and every card shown (name and whether it's upgraded); items stay empty. "rest" = a rest site with options such as Rest and Smith. "map" = the map. "combat" = a fight in progress.
-Reply with JSON only: {"screen":"card_reward"|"shop"|"rewards"|"relic_choice"|"treasure"|"ancient"|"event"|"card_select"|"rest"|"map"|"combat"|"other","items":[{"name":string,"kind":"card"|"relic"|"potion","upgraded":boolean,"price":number|null,"sure":boolean,"icon":string,"box":[number,number,number,number]|null}],"gold":number|null,"hp":[number,number]|null,"removal_price":number|null,"event":{"name":string,"options":[{"title":string,"text":string,"locked":boolean}]}|null,"select":{"title":string,"purpose":"remove"|"upgrade"|"transform"|"enchant"|"copy"|"other","enchant":string|null,"cards":[{"name":string,"upgraded":boolean}]}|null}`;
+Screens: "card_reward" = pick 1 of a few new cards after a fight. "rewards" = the list of rewards after a fight (Gold, potions, relics): list the relics and potions as items. "relic_choice" = pick one of several relics (boss relic, Ancient-like choice not from an Ancient). "treasure" = a treasure room chest: if it is open, list every relic in or above it as items; if it is still closed, items stay empty. "ancient" = an Ancient (Neow and others) offering relics or blessings. "card_select" = a grid of the player's own cards with an instruction such as "Choose a card to Remove / Upgrade / Transform / Enchant / Copy": fill "select" with the instruction, its purpose, the enchantment's name if it names one, and every card shown (name and whether it's upgraded); items stay empty. "rest" = a rest site with options such as Rest and Smith. "map" = the map. "combat" = a fight in progress.${combatAsk}
+Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|null}|null,"screen":"card_reward"|"shop"|"rewards"|"relic_choice"|"treasure"|"ancient"|"event"|"card_select"|"rest"|"map"|"combat"|"other","items":[{"name":string,"kind":"card"|"relic"|"potion","upgraded":boolean,"price":number|null,"sure":boolean,"icon":string,"box":[number,number,number,number]|null}],"gold":number|null,"hp":[number,number]|null,"removal_price":number|null,"event":{"name":string,"options":[{"title":string,"text":string,"locked":boolean}]}|null,"select":{"title":string,"purpose":"remove"|"upgrade"|"transform"|"enchant"|"copy"|"other","enchant":string|null,"cards":[{"name":string,"upgraded":boolean}]}|null}`;
   let imgs = [blob], res = null, lastErr = null;
   try { imgs = await shotImages(blob, P.imgMax||1); }
   catch(e){ if (P.imgTypes && blob.type && !P.imgTypes.includes(blob.type)) lastErr = {code:"image_type"}; }
@@ -1859,6 +1895,10 @@ function applyShot(res){
     shotStatus(cards.length ? `Found ${cards.length} card${cards.length===1?"":"s"} to choose from. The pick is above.` : "Couldn't match those cards to your deck.", !cards.length); return;
   }
   if (res?.screen==="rest"){ S.view = "advisor"; S.ui.mtab = "advice"; render(); shotStatus(""); return; } // the rest-site box shows the advice
+  if (res?.screen==="combat" && Array.isArray(res.combat?.plan) && res.combat.plan.length){
+    R.combatNow = {plan: res.combat.plan.slice(0,10).map(x=>String(x).slice(0,120)), why: String(res.combat.why||"").slice(0,300), danger: res.combat.danger ? String(res.combat.danger).slice(0,120) : "", at: Date.now(), enc: EXL.enc||""};
+    shotStatus(""); render(); return;
+  }
   if (res?.screen==="map" || res?.screen==="combat"){ shotStatus(res.screen==="map" ? "That's the map: the Route tab plans it from your save." : "That's a fight. Read the screen again on the reward, shop, event or card pick that comes next.", false); return; }
   if (res?.screen==="shop" || (!["card_reward","rewards","relic_choice","treasure"].includes(res?.screen) && raw.some(i=>typeof i.price==="number" && i.price>0))){
     snap();

@@ -66,6 +66,12 @@ var lv = struct {
 	runEv    []liveEvent // every player event since the run began (or since this log began)
 	gen      int64
 	lastLoc  string
+	// combat tips: when the player's turn starts
+	lastMove   time.Time // enemies acting
+	turnAsk    time.Time // last turn-start capture
+	fightStart time.Time
+	sawPlay    bool // co-op logs "PlayPhase" at each turn start; solo doesn't
+	turnDue    time.Time
 }{ch: make(chan struct{})}
 
 type mpPlayer struct {
@@ -109,6 +115,8 @@ var (
 	reEmbark  = regexp.MustCompile(`^Embarking on a (multiplayer|singleplayer) .*?Ascension: (\d+) Seed: (\S+)`)
 	reMPPlr   = regexp.MustCompile(`Player (\d+), ([A-Z_]+)`)
 	reLocalID = regexp.MustCompile(`user://steam/(\d+)/`)
+	rePlay    = regexp.MustCompile(`Combat state becomes PlayPhase`)
+	reMove    = regexp.MustCompile(`^Monster \S+ performing move`)
 	reLoc     = regexp.MustCompile(`Run location changed to act (\d+) coord \(([^)]*)\) room`)
 	reEvOpts  = regexp.MustCompile(`Event EVENT\.(\w+) began for player (\S+) with options: (.*)`)
 	reOptT    = regexp.MustCompile(`EventOption title: (.*?) description:`)
@@ -209,10 +217,20 @@ func parseLogLine(line string) bool {
 		m := reCombat.FindStringSubmatch(line)
 		if m[1] == "ActiveCombat" {
 			lv.enc = m[2]
+			lv.fightStart, lv.lastMove = time.Now(), time.Time{}
 		} else {
 			lv.enc = ""
 		}
 		return true
+	case rePlay.MatchString(line):
+		lv.sawPlay = true
+		if lv.enc != "" && lv.logReady {
+			lv.turnDue = time.Now().Add(1200 * time.Millisecond) // let the hand finish drawing
+		}
+		return false
+	case reMove.MatchString(line):
+		lv.lastMove = time.Now()
+		return false
 	case reWon.MatchString(line):
 		lv.enc = ""
 		return true
@@ -379,6 +397,9 @@ func startWatcher() {
 				lvBump()
 				lv.Unlock()
 			}
+			if combatTipsOn() && autoReadOn() && turnStarted() {
+				go func() { _, _ = takeShot() }()
+			}
 			time.Sleep(400 * time.Millisecond)
 		}
 	}()
@@ -433,4 +454,29 @@ func handleLive(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, 200, out)
+}
+
+// Combat tips: is it the start of the player's turn? The log has no "your turn" line in solo,
+// so it's the first moment after the fight opens, or once the enemies have finished acting.
+func turnStarted() bool {
+	lv.Lock()
+	defer lv.Unlock()
+	if lv.enc == "" || !lv.logReady {
+		return false
+	}
+	now, fire := time.Now(), false
+	if !lv.turnDue.IsZero() && now.After(lv.turnDue) {
+		fire, lv.turnDue = true, time.Time{}
+	}
+	if !lv.fightStart.IsZero() && lv.lastMove.IsZero() && now.Sub(lv.fightStart) > 3*time.Second && lv.turnAsk.Before(lv.fightStart) {
+		fire = true // turn 1
+	}
+	if !lv.lastMove.IsZero() && now.Sub(lv.lastMove) > 1500*time.Millisecond && lv.turnAsk.Before(lv.lastMove) {
+		fire = true // the enemies are done: your turn
+	}
+	if !fire || now.Sub(lv.turnAsk) < 4*time.Second {
+		return false
+	}
+	lv.turnAsk = now
+	return true
 }
