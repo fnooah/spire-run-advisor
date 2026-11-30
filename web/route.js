@@ -107,7 +107,7 @@ function simRoute(M, path, C, over={}){
   let pm = C.odds.unknown_map_point_monster_odds_value ?? 0.1;
   const ps = C.odds.unknown_map_point_shop_odds_value ?? 0.03, pt = C.odds.unknown_map_point_treasure_odds_value ?? 0.02;
   const ai = Math.max(0, Math.min(2, C.act-1)), steps = [];
-  const shopV = g => g<50 ? 1.5 : 4 + 0.05*Math.min(g,400) + (C.starters>=5 && g>=75 ? 3 : 0);
+  const shopV = g => g<40 ? 0 : g<75 ? 1.5 : 4 + 0.05*Math.min(g,400) + (C.starters>=5 ? 3 : 0); // little Gold: nothing to buy
   const fight = D => { surv *= 1-pDeath(D,h); h = Math.max(0.03, h-D); };
   for (let i=0; i<path.length; i++){
     const k = path[i], t = M.pts[k]?.t, hb = h, gb = gold; let note = "";
@@ -364,8 +364,10 @@ function renderRoomNow(a){
       <ol class="choices anclist">${items.map(it=>`<li class="${it===best?"bestc":""}"><b>${esc(it.c.name)}</b> <span class="muted anc-t">${esc(it.c.text)}</span>
         <div class="small anc-why">${esc(top(it))}</div>
         <button class="mini" type="button" data-took="${esc(it.c.id)}" data-src="a">I took this</button></li>`).join("")}</ol>`
+      : ev.unknown?.length ? `<p class="small muted" style="margin:6px 0">No win-rate data for these yet:</p>`
       : `<p class="small" style="margin:6px 0 8px">Press Read screen while its relics are showing and I'll rank them here.</p>
       <button class="btn" type="button" data-view="ancients">Pick them by hand</button>`}`;
+    if (ev.unknown?.length) html += `<ol class="choices anclist">${ev.unknown.map(u=>`<li><b>${esc(u.t)}</b> <span class="muted anc-t">${esc(u.e)}</span><div class="small anc-why">No data yet: judge it by your deck.</div></li>`).join("")}</ol>`;
   } else if (ev){
     const e = eventFor(ev.id||ev.name);
     let body = "";
@@ -395,7 +397,7 @@ function renderRoomNow(a){
     const canAsk = P.sample && (e || ev.opts?.length) && e?.name!=="Slippery Bridge";
     html = `<div class="room-h"><span class="eyebrow">Event</span><b>${esc(e?.name||ev.name)}</b><button class="mini" type="button" data-evdone>Done</button></div>${body}
       ${canAsk||askHTML?`<div class="offer-tools" style="margin-top:6px">${canAsk&&!ask?.busy?`<button class="btn" type="button" data-evask>${ask?.best?"Ask again":"Ask Claude for a second opinion"}</button>`:""}</div>${askHTML}`:""}`;
-  } else if (M && M.inRoom && cur!==M.start && R.roomDone!==cur && M.act===R.act){
+  } else if (M && M.inRoom && cur!==M.start && R.roomDone!==cur && M.act===R.act && !(ct==="R" && R.restDone===R.floor)){
     if (ct==="R"){
       html = restBoxHTML(a, M);
     } else if (ct==="$"){
@@ -412,7 +414,7 @@ function renderRoomNow(a){
   const liveRoom = typeof EXE!=="undefined" && EXE && EXL.logOK ? (EXL.room||"") : null; // the exe knows the room from the game log
   if (!html && !ev && liveRoom!=null){
     if (liveRoom==="Merchant" && (R.shop.items.length || (R.shop.unknown||[]).length)) html = shopBoxHTML(a);
-    else if (liveRoom==="RestSite" && !EXL.enc && R.roomDone!=="rest:"+R.floor) html = restBoxHTML(a, M);
+    else if (liveRoom==="RestSite" && !EXL.enc && R.restDone!==R.floor) html = restBoxHTML(a, M);
   } else if (!html && !ev && R.shop.items.length && Date.now()-(R.shop.readAt||0) < 20*60*1000) html = shopBoxHTML(a);
   box.hidden = !html; box.innerHTML = html;
   $("advice").classList.toggle("hasroom", !!html);
@@ -470,7 +472,7 @@ document.addEventListener("click", e=>{
   if (d.rfeel){ S.ui.rFeel = d.rfeel; S.ui.rSel = null; render(); return; }
   if (d.rsel){ S.ui.rSel = d.rsel; render(); return; }
   if (b.id==="rViaClear"){ S.ui.rVia = null; render(); return; }
-  if (d.evdone!=null){ const M = R.map; R.evNow = null; if (M) R.roomDone = curNode(M); else R.roomDone = "rest:"+R.floor; if (typeof EXL!=="undefined" && EXL.room==="Merchant") clearShop(R); render(); return; }
+  if (d.evdone!=null){ const M = R.map; R.evNow = null; if (M) R.roomDone = curNode(M); R.restDone = R.floor; if (typeof EXL!=="undefined" && EXL.room==="Merchant") clearShop(R); render(); return; }
   if (d.evpick){ R.evNow = {id:d.evpick, name:niceId(d.evpick), src:"pick"}; render(); return; }
   if (d.roomas){ const M = R.map; if (!M) return; R.roomAs = {key:curNode(M), act:M.act, t:d.roomas};
     if (d.roomas==="$"){ R.shop.items = []; R.shop.unknown = []; R.shop.missed = []; R.shop.room = null; S.view = "shop"; toast("Shop tab ready for this Merchant"); }

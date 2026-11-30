@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.16";
+const APP_VERSION = "1.17";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -284,6 +284,7 @@ async function relaySet(code){
     EXL.relay = j.code ? {code:j.code, state:"connecting"} : null; EXL.relayRun = 0; renderRelay(); }
   catch(e){ toast(e.message || "Couldn't change the link"); }
 }
+const ANCIENT_EVENTS = new Set(["NEOW","OROBAS","PAEL","TEZCATARA","NONUPEIPE","TANX","VAKUU","DARV"]);
 // ---- teammates: what they picked up, from your own game log (co-op logs every player) ----
 function trackMate(e){
   const R = run(); if (!S.live?.guest && !(lastSave && lastSave.players.length>1)) return false;
@@ -382,12 +383,22 @@ function applyLiveEvent(e){
     return true;
   }
   if (e.k==="evopts"){ // the options an event or Ancient just showed you (co-op logs them)
-    const titles = e.cards||[], rel = titles.map(t=>RELICS.find(r=>r.name.toLowerCase()===t.toLowerCase())).filter(Boolean), nm = niceId(e.x||"");
-    if (rel.length && rel.length>=titles.length-1){ S.aOffers = rel.map(r=>r.id).slice(0,4); R.evNow = {ancient:true, name:nm}; toast(`${nm} offers ${rel.map(r=>r.name).join(", ")}`); }
-    else R.evNow = {name:nm, opts: titles.map(t=>({t, e:""}))};
+    const titles = e.cards||[], descs = e.desc||[], nm = niceId(e.x||"");
+    const rel = titles.map(t=>RELICS.find(r=>r.name.toLowerCase()===t.toLowerCase()));
+    const ancient = ANCIENT_EVENTS.has(String(e.x||"").toUpperCase()) || rel.some(r=>r && r.pool==="ancient");
+    if (ancient){ S.aOffers = rel.filter(Boolean).map(r=>r.id).slice(0,4);
+      R.evNow = {ancient:true, name:nm, unknown: titles.map((t,i)=>rel[i] ? null : {t, e:(descs[i]||"").replace(/\{[^}]*\}/g,"X")}).filter(Boolean)};
+      toast(`${nm} offers ${titles.join(", ")}`); }
+    else R.evNow = {name:nm, opts: titles.map((t,i)=>({t, e:(descs[i]||"").replace(/\{[^}]*\}/g,"X")}))};
     if (!OVERLAY) S.view = "advisor";
     return true;
   }
+  if (e.k==="rest"){ // you used the rest site: the advice is done
+    const M = R.map; R.roomDone = M && typeof curNode==="function" ? curNode(M) : R.roomDone; R.restDone = R.floor;
+    if (e.x==="HEAL" && R.maxhp) R.hp = Math.min(R.maxhp, R.hp + Math.floor(R.maxhp*0.3));
+    logPick(e.x==="HEAL" ? "Rested" : `Rest site: ${niceId(e.x)}`); return true;
+  }
+  if (e.k==="skip"){ if (R.offers.length){ R.offers = []; R.offerUpg = {}; R.offersFromSave = false; logPick("Skipped the reward"); return true; } return false; }
   if (e.k==="runend"){ if (!R.ended){ R.ended = true; return true; } return false; }
   return false;
 }
@@ -1261,7 +1272,7 @@ function renderRun(a){
     <div class="ctl"><b class="mate-l">${esc(mateLabel(m,i))}</b>
       <select data-mcls="${i}" aria-label="${esc(mateLabel(m,i))}'s character">${Object.entries(CLASSES).map(([k,v])=>`<option value="${k}"${m.cls===k?" selected":""}>${v.label}</option>`).join("")}</select><button class="mini" type="button" data-mdel="${i}" aria-label="Remove ${esc(mateLabel(m,i))}">Remove</button></div>
     <div class="chips">${COOP[m.cls].map(n=>`<button class="chip" type="button" aria-pressed="${m.cards.includes(n)}" data-mcard="${i}" data-card="${esc(n)}">${esc(n)}</button>`).join("")}</div>
-  </div>`).join("") + `<button class="btn" type="button" data-madd>Add a player</button>`;
+  </div>`).join("");
   $("exampleBanner").hidden = !R.example;
   $("switchPlayer").hidden = !(lastSave && lastSave.players.length>1);
   $("shareRunBtn").hidden = !(lastSave && lastSave.players.length>1 && !S.live?.guest);
@@ -1496,7 +1507,7 @@ function applySavePlayer(d, me, opts={}){
   const seed = d.seed || d.rng?.seed || String(d.start_time||"");
   const sameRun = !!prev.seed && prev.seed===seed;
   S.cls = cls;
-  const R = S.runs[cls] = Object.assign(blankRun(cls), {log: sameRun||!live ? (prev.log||[]) : [], shop: prev.shop||blankRun(cls).shop, seed, mates: sameRun ? (prev.mates||{}) : {}, gLoc: sameRun ? prev.gLoc : null, floor: prev.floor});
+  const R = S.runs[cls] = Object.assign(blankRun(cls), {log: sameRun||!live ? (prev.log||[]) : [], shop: prev.shop||blankRun(cls).shop, seed, mates: sameRun ? (prev.mates||{}) : {}, gLoc: sameRun ? prev.gLoc : null, floor: prev.floor, roomDone: sameRun ? prev.roomDone : null, restDone: sameRun ? prev.restDone : null});
   if (!sameRun && live) R.shop = blankRun(cls).shop;
   R.strikes = 0; R.defends = 0; R.upS = 0; R.upD = 0; R.curses = 0; R.deck = {}; R.upg = {}; R.relics = []; R.offers = []; R.offerUpg = {};
   const unknown = [];
@@ -1535,7 +1546,7 @@ function applySavePlayer(d, me, opts={}){
   const stats = lastPt?.player_stats?.find(ps=>sameId(ps.player_id, me.net_id)) || lastPt?.player_stats?.[0];
   const choices = stats?.card_choices||[];
   let fromSave = false;
-  if (choices.length && !choices.some(c=>c.was_picked)){
+  if (!live && choices.length && !choices.some(c=>c.was_picked)){ // live play reads card rewards off the screen instead
     for (const ch of choices){ const x = SAVE_CARD[strip(ch.card?.id)]; if (!x) continue; R.offers.push(x.id); if ((ch.card.current_upgrade_level||0)>0 && x.utext) R.offerUpg[x.id] = true; }
     fromSave = R.offers.length>0;
   }
@@ -1749,6 +1760,7 @@ function editDist(a, b){
   }
   return d[a.length][b.length];
 }
+const otherCards = () => Object.keys(CARDS).filter(c=>c!==S.cls).flatMap(c=>CARDS[c]);
 function poolFor(kind){
   const cards = [...CARDS[S.cls], ...COLORLESS], relics = RELICS, pots = POTIONS;
   return kind==="relic" ? relics : kind==="potion" ? pots : kind==="card" ? cards : [...cards, ...relics, ...pots];
@@ -1756,7 +1768,8 @@ function poolFor(kind){
 function matchName(n, kind){
   if (!n) return null; const k = String(n).toLowerCase().replace(/\+$/,"").trim(), ka = k.replace(/[^a-z]/g,"");
   if (!ka) return null;
-  for (const pool of kind ? [poolFor(kind), poolFor()] : [poolFor()]){
+  // a card is only ever matched to a card (Fear is not Pear); other characters' cards come up with Prismatic Gem and the like
+  for (const pool of kind==="card" ? [poolFor("card"), otherCards()] : kind ? [poolFor(kind)] : [poolFor()]){
     const hit = pool.find(x=>x.name.toLowerCase()===k) || pool.find(x=>x.name.toLowerCase().replace(/[^a-z]/g,"")===ka);
     if (hit) return hit;
     let best = null, bd = 99;
@@ -1785,7 +1798,8 @@ async function readShot(blob){
   SHOT.busy = true; SHOT.t0 = Date.now(); SHOT.ctl = new AbortController();
   const tick = () => shotStatus(`Reading your screenshot… ${Math.round((Date.now()-SHOT.t0)/1000)}s (this can take up to a minute)`);
   tick(); clearInterval(SHOT.timer); SHOT.timer = setInterval(tick, 1000);
-  const names = [...visibleCards(CARDS[S.cls]), ...visibleCards(COLORLESS)].map(c=>c.name).join(", ");
+  const anyColor = run().relics.some(id=>/other colou?rs|other characters|another character/i.test(BY[id]?.text||""));
+  const names = [...visibleCards(CARDS[S.cls]), ...visibleCards(COLORLESS), ...(anyColor ? otherCards() : [])].map(c=>c.name).join(", ");
   const relics = RELICS.filter(r=>r.pool==="shared"||r.pool===S.cls||r.pool==="ancient").map(r=>r.name).join(", ");
   const pots = POTIONS.map(p=>p.name).join(", ");
   const evs = EVENTS.map(e=>e.name).join(", ");

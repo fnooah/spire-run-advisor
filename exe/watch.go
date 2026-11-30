@@ -31,6 +31,7 @@ type liveEvent struct {
 	N     int      `json:"n,omitempty"`
 	Cards []string `json:"cards,omitempty"`
 	Room  string   `json:"room,omitempty"`
+	Desc  []string `json:"desc,omitempty"`
 }
 
 var lv = struct {
@@ -119,7 +120,10 @@ var (
 	reMove    = regexp.MustCompile(`^Monster \S+ performing move`)
 	reLoc     = regexp.MustCompile(`Run location changed to act (\d+) coord \(([^)]*)\) room`)
 	reEvOpts  = regexp.MustCompile(`Event EVENT\.(\w+) began for player (\S+) with options: (.*)`)
-	reOptT    = regexp.MustCompile(`EventOption title: (.*?) description:`)
+	reOptT    = regexp.MustCompile(`EventOption title: (.*?) description: (.*?) textKey:`)
+	reRest    = regexp.MustCompile(`Rest site option index \d+ chosen for player (\S+) with success True\. Option: (\w+)`)
+	reSkipRw  = regexp.MustCompile(`Skipping remaining rewards for local player (\S+)`)
+	reMarkup  = regexp.MustCompile(`\[/?[a-z]+\]`)
 )
 
 // call with lv locked; returns true if something the windows care about changed
@@ -178,11 +182,18 @@ func parseLogLine(line string) bool {
 		return add(liveEvent{K: "loc", X: key})
 	case reEvOpts.MatchString(line): // co-op logs every player's event or Ancient options
 		m := reEvOpts.FindStringSubmatch(line)
-		var opts []string
+		var opts, desc []string
 		for _, t := range reOptT.FindAllStringSubmatch(m[3], -1) {
 			opts = append(opts, strings.TrimSpace(t[1]))
+			desc = append(desc, strings.TrimSpace(reMarkup.ReplaceAllString(t[2], "")))
 		}
-		return add(liveEvent{K: "evopts", P: m[2], X: m[1], Cards: opts})
+		return add(liveEvent{K: "evopts", P: m[2], X: m[1], Cards: opts, Desc: desc})
+	case reRest.MatchString(line): // what you did at a rest site (co-op logs it)
+		m := reRest.FindStringSubmatch(line)
+		return add(liveEvent{K: "rest", P: m[1], X: m[2]})
+	case reSkipRw.MatchString(line): // you left rewards behind (skipped the card)
+		m := reSkipRw.FindStringSubmatch(line)
+		return add(liveEvent{K: "skip", P: m[1]})
 	case reGold.MatchString(line):
 		m := reGold.FindStringSubmatch(line)
 		n, _ := strconv.Atoi(m[2])

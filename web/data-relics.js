@@ -174,6 +174,9 @@ Scroll Boxes|ancient|Ancient|Upon pickup, choose 1 of 2 packs of cards to add to
 Lost Coffer|ancient|Ancient|Upon pickup, gain 1 card reward and procure 1 random potion.|-2||
 Arcane Scroll|ancient|Ancient|Upon pickup, obtain a random Rare Card to add to your Deck.|-4||
 Hefty Tablet|ancient|Ancient|Upon pickup, choose 1 of 3 Rare cards to add, and add 1 Injury to your Deck.|-4||
+Driftwood|ancient|Ancient|You may reroll each card reward once.|||2
+Gear Glass|ancient|Ancient|See cards from another character. Choose any number of them to add to your Deck.|||3
+Touch of Orobas|ancient|Ancient|Replace your starter Relic with an Ancient version.|||2
 Alchemical Coffer|ancient|Ancient|Upon pickup, gain 4 potion slots filled with random Potions.|||1
 Archaic Tooth|ancient|Ancient|Upon pickup, Transform a starter card into an ancient version.|||1
 Astrolabe|ancient|Ancient|Upon pickup, Transform 3 cards, then Upgrade them.|||2
