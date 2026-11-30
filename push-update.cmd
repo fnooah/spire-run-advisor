@@ -44,20 +44,29 @@ if errorlevel 1 goto :pushfail
 echo.
 rem Put the ready-to-run zip on the repo's Releases page, so anyone can download the exe there.
 set "ZIP=Spire Run Advisor v%VER%.zip"
+set "GH_PROMPT_DISABLED=1"
+echo Adding the download to the Releases page...
 if not exist "%ZIP%" goto :noziprel
 where gh >nul 2>nul
 if errorlevel 1 goto :nogh
-gh release view "v%VER%" >nul 2>nul
+gh release view "v%VER%" >nul 2>nul <nul
 if not errorlevel 1 goto :hasrel
-powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '%ZIP%').Hash.ToLower()" > "%TEMP%\sra_sha.txt" 2>nul
+powershell -NoProfile -Command "(Get-FileHash -Algorithm SHA256 -LiteralPath '%ZIP%').Hash.ToLower()" > "%TEMP%\sra_sha.txt" 2>nul <nul
+echo Checksum done. Uploading...
 set "SHA="
 set /p SHA=<"%TEMP%\sra_sha.txt"
-gh release create "v%VER%" "%ZIP%" --title "Spire Run Advisor v%VER%" --notes "Download the zip below, unzip it, and run the exe (or press Update in the advisor). SHA256: %SHA%"
+rem The release notes come from this version's section of CHANGELOG.md.
+powershell -NoProfile -Command "$t = Get-Content -Raw -Encoding UTF8 'CHANGELOG.md'; $m = [regex]::Match($t, '(?ms)^## v%VER%\s*$(.*?)(?=^## |\z)'); $n = if ($m.Success) { $m.Groups[1].Value.Trim() } else { 'Download the zip below, unzip it, and run the exe.' }; ($n + [Environment]::NewLine + [Environment]::NewLine + 'Download the zip below, unzip it, and run Spire Run Advisor.exe (or press Update in the advisor).' + [Environment]::NewLine + [Environment]::NewLine + 'SHA256: %SHA%') | Set-Content -Encoding UTF8 '%TEMP%\sra_notes.txt'" <nul
+gh release create "v%VER%" "%ZIP%" --title "Spire Run Advisor v%VER%" --notes-file "%TEMP%\sra_notes.txt" <nul
 if errorlevel 1 goto :relfail
 echo Release v%VER% published with the zip.
 goto :done
 :hasrel
-echo Release v%VER% is already on GitHub.
+echo Release v%VER% is already on GitHub. Updating its patch notes...
+powershell -NoProfile -Command "$t = Get-Content -Raw -Encoding UTF8 'CHANGELOG.md'; $m = [regex]::Match($t, '(?ms)^## v%VER%\s*$(.*?)(?=^## |\z)'); if ($m.Success) { ($m.Groups[1].Value.Trim() + [Environment]::NewLine + [Environment]::NewLine + 'Download the zip below, unzip it, and run Spire Run Advisor.exe (or press Update in the advisor).') | Set-Content -Encoding UTF8 '%TEMP%\sra_notes.txt' }" <nul
+if exist "%TEMP%\sra_notes.txt" gh release view "v%VER%" --json body -q ".body" <nul > "%TEMP%\sra_old.txt" 2>nul
+if exist "%TEMP%\sra_notes.txt" findstr /r /c:"SHA256: [0-9a-f]" "%TEMP%\sra_old.txt" >> "%TEMP%\sra_notes.txt"
+if exist "%TEMP%\sra_notes.txt" gh release edit "v%VER%" --notes-file "%TEMP%\sra_notes.txt" <nul
 goto :done
 :noziprel
 echo Note: %ZIP% isn't in this folder, so no download was added to Releases.

@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.17";
+const APP_VERSION = "1.18";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -122,7 +122,8 @@ function exeSample(){
 async function exeRefresh(){
   try { P.exe = await exeApi("/api/status"); } catch(e){ P.exe = {hasKey:false, err:e.message}; }
   if (P.exe && P.exe.combatTips!=null && !!P.exe.combatTips!==!!S.ui.combatTips) exeApi("/api/ovl", {combatTips: !!S.ui.combatTips}).catch(()=>{}); // keep the exe's copy of the setting in step
-  if (P.exe.engine){ P.sample = exeSample(); P.imgOK = true; P.imgTypes = null; P.imgMax = 5; } else { P.sample = null; P.imgOK = false; }
+  if (P.exe.engine==="ocr"){ P.sample = ocrSample(); P.imgOK = true; P.imgTypes = null; P.imgMax = 1; } // free: Windows' own text recognition
+  else if (P.exe.engine){ P.sample = exeSample(); P.imgOK = true; P.imgTypes = null; P.imgMax = 5; } else { P.sample = null; P.imgOK = false; }
   P.ready = true; render(); renderExe();
 }
 // ---- the .exe also reads your save by itself and keeps the overlay in step ----
@@ -521,12 +522,14 @@ function renderExe(){
   const btn = $("exeSetupBtn"), box = $("exePanel"); if (!btn || !box) return;
   btn.hidden = !EXE || OVERLAY; if ($("exeOverlayBtn")) $("exeOverlayBtn").hidden = !EXE || OVERLAY; if (!EXE) { box.hidden = true; return; }
   const eng = P.exe?.engine, cc = P.exe?.ccPath;
-  btn.textContent = eng==="claude-code" ? "Screenshots: on (Claude Code)" : eng==="api" ? "Screenshots: on (API key)" : "Set up screenshots";
+  btn.textContent = eng==="claude-code" ? "Screenshots: on (Claude Code)" : eng==="api" ? "Screenshots: on (API key)" : eng==="ocr" ? "Screenshots: on (free, Windows)" : "Set up screenshots";
   $("exeState").innerHTML = eng==="claude-code" ? "Screenshot reading is <b>on</b>, through Claude Code."
     : eng==="api" ? `Screenshot reading is <b>on</b> with API key ${esc(P.exe.keyHint||"")} (model ${esc(P.exe.model||"")}).`
+    : eng==="ocr" ? "Screenshot reading is <b>on</b> with Windows' built-in text recognition: free and offline. It reads card names, shops, events and Ancients; relics and potions shown only as icons go through the icon matcher. Claude Code or an API key reads more (and plans fights)."
     : "Screenshot reading is <b>off</b>. Use Claude Code or add an API key to turn it on.";
   $("exeCC").innerHTML = cc ? `Found Claude Code at <code>${esc(cc)}</code>.${eng==="claude-code"?" In use.":""}` : "Claude Code isn't installed on this PC (no <code>claude</code> command found). Install it from claude.com/claude-code, sign in once, then click Test.";
   $("exeUseCC").hidden = !(cc && eng!=="claude-code");
+  if ($("exeUseOcr")) $("exeUseOcr").hidden = !(P.exe?.os==="windows" && eng!=="ocr");
   $("exeUseKey").hidden = !(P.exe?.hasKey && eng!=="api");
   $("exeRemove").hidden = !P.exe?.hasKey;
 }
@@ -1821,7 +1824,7 @@ Include the player's Gold and HP (current/max) if visible in the top bar. For an
 Screens: "card_reward" = pick 1 of a few new cards after a fight. "rewards" = the list of rewards after a fight (Gold, potions, relics): list the relics and potions as items. "relic_choice" = pick one of several relics (boss relic, Ancient-like choice not from an Ancient). "treasure" = a treasure room chest: if it is open, list every relic in or above it as items; if it is still closed, items stay empty. "ancient" = an Ancient (Neow and others) offering relics or blessings. "card_select" = a grid of the player's own cards with an instruction such as "Choose a card to Remove / Upgrade / Transform / Enchant / Copy": fill "select" with the instruction, its purpose, the enchantment's name if it names one, and every card shown (name and whether it's upgraded); items stay empty. "rest" = a rest site with options such as Rest and Smith. "map" = the map. "combat" = a fight in progress.${combatAsk}
 Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|null}|null,"screen":"card_reward"|"shop"|"rewards"|"relic_choice"|"treasure"|"ancient"|"event"|"card_select"|"rest"|"map"|"combat"|"other","items":[{"name":string,"kind":"card"|"relic"|"potion","upgraded":boolean,"price":number|null,"sure":boolean,"icon":string,"box":[number,number,number,number]|null}],"gold":number|null,"hp":[number,number]|null,"removal_price":number|null,"event":{"name":string,"options":[{"title":string,"text":string,"locked":boolean}]}|null,"select":{"title":string,"purpose":"remove"|"upgrade"|"transform"|"enchant"|"copy"|"other","enchant":string|null,"cards":[{"name":string,"upgraded":boolean}]}|null}`;
   let imgs = [blob], res = null, lastErr = null;
-  try { imgs = await shotImages(blob, P.imgMax||1); }
+  try { imgs = P.sample?.ocr ? [blob] : await shotImages(blob, P.imgMax||1); } // Windows reads the full-size picture best
   catch(e){ if (P.imgTypes && blob.type && !P.imgTypes.includes(blob.type)) lastErr = {code:"image_type"}; }
   const tileNote = imgs.length>1 ? `\nImage 1 is the whole screen. Images 2-${imgs.length} are zoomed-in ${imgs.length===5?"quarters (top-left, top-right, bottom-left, bottom-right)":"halves (left, right)"} of the same screen with a little overlap: read names and prices from the zoomed images, and list each item only once.` : "";
   const fullPrompt = prompt + tileNote;
@@ -1835,7 +1838,11 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
       }
     }
   }
-  if (res && EXE){ try { shotStatus("Checking the relic and potion icons…"); await refineIcons(res, blob); } catch(e){ console.error(e); } }
+  if (res && EXE){ try { shotStatus("Checking the relic and potion icons…"); await refineIcons(res, blob);
+    if (res.ocr){ // text reading can't tell a relic from a potion: try the potions for the icons that didn't match a relic
+      const left = res.items.filter(it=>it.kind==="relic" && !it.sure && !it.name); left.forEach(it=>it.kind="potion");
+      if (left.length){ await refineIcons({...res, items:left}, blob); left.forEach(it=>{ if (!it.sure){ it.kind = "relic"; } }); } }
+  } catch(e){ console.error(e); } }
   SHOT.busy = false; clearInterval(SHOT.timer);
   if (res){ shotStatus(""); applyShot(res); return; }
   const c = lastErr?.code;
@@ -1913,6 +1920,7 @@ function applyShot(res){
     R.combatNow = {plan: res.combat.plan.slice(0,10).map(x=>String(x).slice(0,120)), why: String(res.combat.why||"").slice(0,300), danger: res.combat.danger ? String(res.combat.danger).slice(0,120) : "", at: Date.now(), enc: EXL.enc||""};
     shotStatus(""); render(); return;
   }
+  if (res?.screen==="combat" && res.combatNote){ shotStatus(res.combatNote, false); return; }
   if (res?.screen==="map" || res?.screen==="combat"){ shotStatus(res.screen==="map" ? "That's the map: the Route tab plans it from your save." : "That's a fight. Read the screen again on the reward, shop, event or card pick that comes next.", false); return; }
   if (res?.screen==="shop" || (!["card_reward","rewards","relic_choice","treasure"].includes(res?.screen) && raw.some(i=>typeof i.price==="number" && i.price>0))){
     snap();
@@ -2063,6 +2071,7 @@ document.addEventListener("click", e=>{
   if (b.id==="exeCCTest"){ b.disabled = true; $("exeMsg").textContent = "Asking Claude Code to read a test image (10-30 seconds)…";
     exeApi("/api/cctest", {}).then(j=>{ $("exeMsg").textContent = j.ok ? `Claude Code works: it ${j.message} in ${Math.round(j.seconds)}s.` : j.message; return exeRefresh(); })
       .catch(e=>{ $("exeMsg").textContent = e.message; }).finally(()=>{ b.disabled = false; }); return; }
+  if (b.id==="exeUseOcr"){ exeApi("/api/engine", {engine:"ocr"}).then(()=>exeRefresh()).catch(e=>{ $("exeMsg").textContent = e.message; }); return; }
   if (b.id==="exeUseCC" || b.id==="exeUseKey"){ exeApi("/api/engine", {engine: b.id==="exeUseCC" ? "claude-code" : "api"}).then(()=>exeRefresh()).catch(e=>{ $("exeMsg").textContent = e.message; }); return; }
   if (b.id==="exeRemove"){ exeApi("/api/key", {apiKey:""}).then(()=>{ $("exeMsg").textContent = "Key removed from this PC."; return exeRefresh(); }).catch(e=>{ $("exeMsg").textContent = e.message; }); return; }
   if (b.id==="exeClose"){ $("exePanel").hidden = true; return; }

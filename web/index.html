@@ -736,6 +736,9 @@ html.overlay #v-advisor .room .hero-verdict{font-size:22px}
     <p class="small muted">If Claude Code is installed and signed in on this PC, the advisor uses it to read screenshots. That counts against your Claude plan's usage, and there's nothing to paste.</p>
     <p class="small" id="exeCC"></p>
     <div class="ctl"><button class="btn" type="button" id="exeCCTest">Test Claude Code</button><button class="btn" type="button" id="exeUseCC" hidden>Use Claude Code</button></div>
+    <h3 class="exe-h">Free option: Windows text reading</h3>
+    <p class="small muted">No key and no Claude plan: Windows 10 and 11 can read the text on your screen by themselves, offline. It reads card names, shop prices, events and Ancients; it can't plan fights. The advisor uses it automatically when nothing else is set up.</p>
+    <div class="ctl"><button class="btn" type="button" id="exeUseOcr" hidden>Use Windows text reading</button></div>
     <h3 class="exe-h">Option 2: Anthropic API key</h3>
     <p class="small muted">Each screenshot costs about 2 cents on your API account; a Claude subscription doesn't cover API use. The key stays on this PC (in %AppData%\SpireRunAdvisor).</p>
     <ol class="small">
@@ -1015,6 +1018,7 @@ html.overlay #v-advisor .room .hero-verdict{font-size:22px}
 <script src="app.js"></script>
 <script src="enchant.js"></script>
 <script src="icons.js"></script>
+<script src="ocr.js"></script>
 <script src="route.js"></script>
 </body>
 </html>

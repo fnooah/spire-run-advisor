@@ -73,10 +73,14 @@ func currentEngine() (engine, ccPath string) {
 		return "api", ccPath
 	case pref == "claude-code" && ccPath != "":
 		return "claude-code", ccPath
+	case pref == "ocr" && ocrAvailable():
+		return "ocr", ccPath
 	case ccPath != "": // Claude Code wins by default: it's covered by the person's Claude plan
 		return "claude-code", ccPath
 	case key != "":
 		return "api", ccPath
+	case pref != "off" && ocrAvailable(): // free: the text recognition built into Windows
+		return "ocr", ccPath
 	}
 	return "", ccPath
 }
@@ -209,7 +213,7 @@ func handleEngine(w http.ResponseWriter, r *http.Request) {
 		Engine string `json:"engine"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil ||
-		(in.Engine != "api" && in.Engine != "claude-code" && in.Engine != "") {
+		(in.Engine != "api" && in.Engine != "claude-code" && in.Engine != "ocr" && in.Engine != "") {
 		fail(w, 400, "invalid_request", "Bad request")
 		return
 	}
@@ -406,4 +410,10 @@ func combatTipsOn() bool {
 	cfgMu.Lock()
 	defer cfgMu.Unlock()
 	return cfg.CombatTips
+}
+
+// Combat tips need Claude: Windows text reading can't plan a turn.
+func canPlanTurns() bool {
+	e, _ := currentEngine()
+	return e == "claude-code" || e == "api"
 }

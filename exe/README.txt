@@ -78,6 +78,12 @@ It stays linked between sessions. The run goes through ntfy.sh (a free relay,
 no account) encrypted with your code, so the relay only sees scrambled data.
 No link? The host can still use More -> Share run and teammates press Ctrl+V.
 
+Free screen reading: with no Claude plan and no API key, the advisor reads the
+screen with the text recognition built into Windows 10 and 11 (offline, free).
+It reads card rewards, shop cards and prices, events, Ancients, HP and Gold;
+relics and potions that show only as icons go through the icon matcher. It
+can't plan fights (combat tips need Claude). Claude Code or a key reads more.
+
 Combat tips (off by default): tick "Combat tips" at the top of the overlay (or
 in More). In fights the overlay stays up, and at the start of each of your
 turns the advisor reads the screen and suggests what to play, in order. It

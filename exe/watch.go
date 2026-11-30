@@ -408,7 +408,7 @@ func startWatcher() {
 				lvBump()
 				lv.Unlock()
 			}
-			if combatTipsOn() && autoReadOn() && turnStarted() {
+			if combatTipsOn() && autoReadOn() && canPlanTurns() && turnStarted() {
 				go func() { _, _ = takeShot() }()
 			}
 			time.Sleep(400 * time.Millisecond)
