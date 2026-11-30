@@ -117,7 +117,9 @@ func checkUpdate(force bool) {
 	}
 	upd.latest, upd.notes, upd.zipURL, upd.zipName, upd.sha = strings.TrimPrefix(rel.Tag, "v"), rel.Body, "", "", ""
 	for _, a := range rel.Assets {
-		if strings.HasSuffix(strings.ToLower(a.Name), ".zip") && strings.Contains(a.Name, "Spire Run Advisor") {
+		// GitHub swaps the spaces in a file name for dots ("Spire.Run.Advisor.v1.14.zip")
+		norm := strings.ToLower(strings.NewReplacer(".", " ", "_", " ", "-", " ").Replace(a.Name))
+		if strings.HasSuffix(strings.ToLower(a.Name), ".zip") && strings.Contains(norm, "spire run advisor") {
 			upd.zipURL, upd.zipName = a.URL, a.Name
 			if strings.HasPrefix(a.Digest, "sha256:") {
 				upd.sha = strings.ToLower(strings.TrimPrefix(a.Digest, "sha256:"))
