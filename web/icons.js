@@ -1,0 +1,130 @@
+// ================= ICON RECOGNITION (relics and potions) =================
+// Shops show relics and potions as icons only. Claude marks where each icon is;
+// this compares that spot with the game's own icon art (downloaded once by the
+// .exe) and with icons you've named before, which it learns from.
+const ICON_N = 32;
+const ICON_SLUG_FIX = {"The Chosen Cheese":"chosen_cheese"};
+const iconSlug = name => ICON_SLUG_FIX[name] || String(name).replace(/['’]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
+const ICONS = {refs:new Map(), loading:new Map(), learned:null};
+const LEARN_KEY = "sraIconsLearned";
+const iconCanvas = (w,h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
+
+function iconLearned(){
+  if (!ICONS.learned){ try { ICONS.learned = JSON.parse(localStorage.getItem(LEARN_KEY)) || {}; } catch(e){ ICONS.learned = {}; } }
+  return ICONS.learned;
+}
+function iconLearnedCount(){ return Object.values(iconLearned()).reduce((n,l)=>n+l.length, 0); }
+// Remember what an icon looked like on your screen, so next time it's recognized from your own games.
+function learnIcon(id, desc){
+  if (!id || !desc) return;
+  const L = iconLearned(); const list = (L[id] ||= []);
+  if (list.includes(desc)) return;
+  list.unshift(desc); if (list.length > 4) list.length = 4;
+  try { localStorage.setItem(LEARN_KEY, JSON.stringify(L)); } catch(e){}
+}
+function forgetIcons(){ ICONS.learned = {}; try { localStorage.removeItem(LEARN_KEY); } catch(e){} }
+
+const b64FromBytes = u8 => { let s = ""; for (let i=0;i<u8.length;i++) s += String.fromCharCode(u8[i]); return btoa(s); };
+const bytesFromB64 = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i=0;i<s.length;i++) u[i] = s.charCodeAt(i); return u; };
+
+// The game's art for an item, as a 32x32 picture plus a mask of where the icon is.
+function iconRef(x){
+  if (!EXE) return Promise.resolve(null);
+  const kind = x.relic ? "relic" : x.potion ? "potion" : null; if (!kind) return Promise.resolve(null);
+  const key = x.id; if (ICONS.refs.has(key)) return Promise.resolve(ICONS.refs.get(key));
+  if (ICONS.loading.has(key)) return ICONS.loading.get(key);
+  const p = (async ()=>{
+    try {
+      const r = await fetch(`/api/icon?kind=${kind}&slug=${encodeURIComponent(iconSlug(x.name.replace(/\?+$/,"")))}`, {headers:{"X-Advisor-Token": EXE.token}});
+      if (!r.ok) throw 0;
+      const bmp = await createImageBitmap(await r.blob());
+      const S = 128, c = iconCanvas(S,S), g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(bmp, 0, 0, S, S);
+      const d = g.getImageData(0,0,S,S).data; let x0=S,y0=S,x1=0,y1=0;
+      for (let y=0;y<S;y++) for (let xx=0;xx<S;xx++) if (d[(y*S+xx)*4+3] > 60){ if (xx<x0) x0=xx; if (xx>x1) x1=xx; if (y<y0) y0=y; if (y>y1) y1=y; }
+      if (x1 <= x0) throw 0;
+      const s = Math.max(x1-x0, y1-y0)+1, cx = (x0+x1)/2, cy = (y0+y1)/2, N = ICON_N;
+      const o = iconCanvas(N,N), og = o.getContext("2d", {willReadFrequently:true}); og.drawImage(c, cx-s/2, cy-s/2, s, s, 0, 0, N, N);
+      const od = og.getImageData(0,0,N,N).data, rgb = new Uint8Array(N*N*3), m = new Uint8Array(N*N); let cnt = 0;
+      for (let i=0;i<N*N;i++){ rgb[i*3]=od[i*4]; rgb[i*3+1]=od[i*4+1]; rgb[i*3+2]=od[i*4+2]; if (od[i*4+3] > 128){ m[i] = 1; cnt++; } }
+      const ref = cnt > 20 ? {rgb, m, cnt} : null;
+      ICONS.refs.set(key, ref); return ref;
+    } catch(e){ ICONS.refs.set(key, null); return null; }
+    finally { ICONS.loading.delete(key); }
+  })();
+  ICONS.loading.set(key, p); return p;
+}
+async function iconRefs(list){
+  const out = new Map(); let i = 0;
+  const worker = async () => { while (i < list.length){ const x = list[i++]; const r = await iconRef(x); if (r) out.set(x.id, r); } };
+  await Promise.all(Array.from({length:8}, worker));
+  return out;
+}
+// What could be in this spot: shop relics/potions for your character (plus any rarity outside shops).
+function iconPool(kind, shop){
+  if (kind==="potion") return POTIONS.filter(p=>p.pool==="shared"||p.pool===S.cls);
+  return RELICS.filter(r=>(r.pool==="shared"||r.pool===S.cls||(!shop && r.pool==="ancient")) && (!shop || !["Starter","Event","Ancient"].includes(r.rarity)));
+}
+
+// Every placement of a 32x32 window over the spot, at a few sizes.
+function iconWindows(bmp, box){
+  const W = bmp.width, H = bmp.height;
+  let [x0,y0,x1,y1] = box.map(Number); if (![x0,y0,x1,y1].every(isFinite)) return [];
+  x0 = x0/1000*W; x1 = x1/1000*W; y0 = y0/1000*H; y1 = y1/1000*H;
+  const side = Math.max(x1-x0, y1-y0) * 1.5, cx = (x0+x1)/2, cy = (y0+y1)/2;
+  if (side < 8) return [];
+  const C = 72, crop = iconCanvas(C,C), cg = crop.getContext("2d"); cg.drawImage(bmp, cx-side/2, cy-side/2, side, side, 0, 0, C, C);
+  const N = ICON_N, c = iconCanvas(N,N), g = c.getContext("2d", {willReadFrequently:true}), out = [];
+  for (const s of [34,40,46,52,58,64,70]) for (let y=0; y+s<=C; y+=3) for (let x=0; x+s<=C; x+=3){
+    g.clearRect(0,0,N,N); g.drawImage(crop, x, y, s, s, 0, 0, N, N);
+    const d = g.getImageData(0,0,N,N).data, rgb = new Uint8Array(N*N*3);
+    for (let i=0;i<N*N;i++){ rgb[i*3]=d[i*4]; rgb[i*3+1]=d[i*4+1]; rgb[i*3+2]=d[i*4+2]; }
+    out.push(rgb);
+  }
+  const thumb = iconCanvas(48,48); thumb.getContext("2d").drawImage(crop, 12, 12, 48, 48, 0, 0, 48, 48);
+  return {wins: out, thumb: thumb.toDataURL("image/jpeg", 0.8)};
+}
+const iconDist = (a, ref) => { let s = 0; const m = ref.m, b = ref.rgb; for (let i=0;i<m.length;i++){ if (!m[i]) continue; const j=i*3; s += Math.abs(a[j]-b[j]) + Math.abs(a[j+1]-b[j+1]) + Math.abs(a[j+2]-b[j+2]); } return s/(ref.cnt*3); };
+const iconDistFull = (a, b) => { let s = 0; for (let i=0;i<a.length;i++) s += Math.abs(a[i]-b[i]); return s/a.length; };
+
+// Ranks what this spot most likely shows. Returns {rank:[{id,d}], sure, best window, thumbnail}.
+async function matchIcon(bmp, box, kind, shop){
+  const w = iconWindows(bmp, box); if (!w.wins?.length) return null;
+  const pool = iconPool(kind, shop), refs = await iconRefs(pool), scores = new Map(), bestWin = new Map();
+  for (const [id, ref] of refs){ let best = 1e9, bw = null; for (const win of w.wins){ const d = iconDist(win, ref); if (d < best){ best = d; bw = win; } } scores.set(id, best); bestWin.set(id, bw); }
+  // icons you named before count too (they look exactly like your screen)
+  const L = iconLearned();
+  for (const x of pool){ for (const desc of L[x.id]||[]){ const v = bytesFromB64(desc); let best = 1e9, bw = null; for (const win of w.wins){ const d = iconDistFull(win, v)*0.85; if (d < best){ best = d; bw = win; } } if (!scores.has(x.id) || best < scores.get(x.id)){ scores.set(x.id, best); bestWin.set(x.id, bw); } } }
+  const rank = [...scores].map(([id,d])=>({id, d})).sort((p,q)=>p.d-q.d);
+  if (!rank.length) return {rank, sure:false, thumb:w.thumb, desc:null};
+  const sure = rank[0].d < 19 && (!rank[1] || rank[1].d - rank[0].d > 5);
+  const top = bestWin.get(rank[0].id);
+  return {rank, sure, thumb: w.thumb, desc: top ? b64FromBytes(top) : null, winsAll: w.wins};
+}
+// The window that best fits a given answer, for learning after you correct it.
+function iconDescFor(m, id){
+  const ref = ICONS.refs.get(id); if (!m?.winsAll || !ref) return m?.desc || null;
+  let best = 1e9, bw = null; for (const win of m.winsAll){ const d = iconDist(win, ref); if (d < best){ best = d; bw = win; } }
+  return bw ? b64FromBytes(bw) : m.desc;
+}
+
+// Runs after Claude reads a screenshot: checks every relic and potion it boxed against the icon art.
+async function refineIcons(res, blob){
+  if (!EXE || !res?.items?.length) return 0;
+  const items = res.items.filter(it=>(it.kind==="relic"||it.kind==="potion") && Array.isArray(it.box) && it.box.length===4);
+  if (!items.length) return 0;
+  let bmp; try { bmp = await createImageBitmap(blob); } catch(e){ return 0; }
+  const shop = res.screen==="shop"; let fixed = 0;
+  for (const it of items){
+    const m = await matchIcon(bmp, it.box, it.kind, shop); if (!m) continue;
+    it.iconThumb = m.thumb; it.iconDesc = m.desc;
+    const claude = matchName(it.name, it.kind), top = m.rank[0], topX = top && BY[top.id];
+    const claudeRank = claude ? m.rank.findIndex(r=>r.id===claude.id) : -1;
+    if (m.sure && topX){ if (!claude || claude.id!==top.id) fixed++; it.name = topX.name; it.sure = true; it.iconMatch = Math.round(top.d); }
+    else if (claudeRank >= 0 && claudeRank < 3 && m.rank[claudeRank].d - top.d < 4){ it.sure = true; } // the picture agrees with Claude's guess
+    else { it.iconGuesses = m.rank.slice(0,4).map(r=>r.id); it.sure = false; }
+  }
+  return fixed;
+}
+// Warm up: fetch the shop icons for your character in the background, so the first shop read is quick.
+function iconPrefetch(){ if (!EXE) return; const run = () => iconRefs([...iconPool("relic", true), ...iconPool("potion", true)]); setTimeout(()=>(window.requestIdleCallback || setTimeout)(run), 8000); }
+if (EXE) iconPrefetch();

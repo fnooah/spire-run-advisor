@@ -1,0 +1,6 @@
+dist/
+exe/advisor.html
+*.exe
+*.zip
+push-log.txt
+clean-log.txt
