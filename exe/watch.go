@@ -329,13 +329,13 @@ func tailLog() bool {
 	// The card choices aren't in the save, so read the screen as soon as the card reward opens.
 	// A treasure room: read the chest's relic once it has had a moment to open.
 	if treasure && lv.logReady && autoReadOn() {
-		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeShot() }()
+		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot() }()
 	}
 	if neow && lv.logReady && autoReadOn() {
-		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeShot() }() // after Neow's opening line
+		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot() }() // after Neow's opening line
 	}
 	if rewardOpened && lv.logReady && autoReadOn() {
-		go func() { time.Sleep(1100 * time.Millisecond); _, _ = takeShot() }()
+		go func() { time.Sleep(1100 * time.Millisecond); _, _ = takeSettledShot() }()
 	}
 	if now := lv.enc != ""; now != inFight && lv.logReady {
 		go overlayCombat(now) // tuck the overlay away during fights
@@ -425,7 +425,7 @@ func startWatcher() {
 				lv.Unlock()
 			}
 			if combatTipsOn() && autoReadOn() && canPlanTurns() && turnStarted() {
-				go func() { _, _ = takeShot() }()
+				go func() { _, _ = takeSettledShot() }()
 			}
 			time.Sleep(400 * time.Millisecond)
 		}
@@ -501,7 +501,7 @@ func turnStarted() bool {
 	if !lv.fightStart.IsZero() && lv.lastMove.IsZero() && now.Sub(lv.fightStart) > 3*time.Second && lv.turnAsk.Before(lv.fightStart) {
 		fire = true // turn 1
 	}
-	if !lv.lastMove.IsZero() && now.Sub(lv.lastMove) > 1500*time.Millisecond && lv.turnAsk.Before(lv.lastMove) {
+	if !lv.lastMove.IsZero() && now.Sub(lv.lastMove) > 2*time.Second && lv.turnAsk.Before(lv.lastMove) {
 		fire = true // the enemies are done: your turn
 	}
 	if !fire || now.Sub(lv.turnAsk) < 4*time.Second {

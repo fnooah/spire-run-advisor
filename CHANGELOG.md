@@ -2,6 +2,11 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.26
+- **Automatic reads wait for the screen to settle.** Turn plans, card rewards, chests and Neow are captured once your hand and the rewards stop moving (checked every 0.3 s, up to 5 s), so cards still being drawn aren't missed. Read screen / Ctrl+Shift+X still captures instantly.
+- **Combat tips with Windows reading:** the checkbox is greyed out with "(need Claude)", the fight panel says how to switch, and an old turn plan from Claude is cleared instead of lingering.
+- Fight-panel notes and the event "added on its own" line no longer disappear when Reasons is off.
+
 ## v1.25
 - **The overlay tells you what you got.** Relics, cards and potions from events, rewards and shops show up at the top of the overlay ("Got Venerable Tea Set") with what they do, so nothing needs entering by hand. Event rewards appear when you pick your next room (that's when the game saves them).
 - Event panels say that what you get is added on its own.

@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"strconv"
+	"time"
 )
 
 func grab() (image.Image, error) {
@@ -44,9 +45,69 @@ func looksBlank(img image.Image) bool {
 	return n > 0 && lit*50 < n
 }
 
+// How much the lower part of the screen (where your hand is) changed between two captures:
+// the share of sample points that changed a lot. Cards being drawn or flying around change many.
+func handMotion(a, b image.Image) float64 {
+	ab, bb := a.Bounds(), b.Bounds()
+	if ab != bb {
+		return 1
+	}
+	moved, n := 0, 0
+	for gy := 0; gy < 24; gy++ {
+		y := ab.Min.Y + ab.Dy()*55/100 + gy*(ab.Dy()*44/100)/24
+		for gx := 0; gx < 64; gx++ {
+			x := ab.Min.X + ab.Dx()/40 + gx*(ab.Dx()*38/40)/64
+			r1, g1, b1, _ := a.At(x, y).RGBA()
+			r2, g2, b2, _ := b.At(x, y).RGBA()
+			d := absDiff(r1, r2) + absDiff(g1, g2) + absDiff(b1, b2)
+			if d > 3*40*257 {
+				moved++
+			}
+			n++
+		}
+	}
+	return float64(moved) / float64(n)
+}
+
+func absDiff(a, b uint32) uint32 {
+	if a > b {
+		return a - b
+	}
+	return b - a
+}
+
+// Waits for the screen to settle (cards drawn, rewards slid in) before capturing: grabs a frame
+// every 300 ms until two in a row match, at most a few seconds.
+func grabSettled(maxWait time.Duration) (image.Image, error) {
+	prev, err := grab()
+	if err != nil {
+		return nil, err
+	}
+	deadline := time.Now().Add(maxWait)
+	for time.Now().Before(deadline) {
+		time.Sleep(300 * time.Millisecond)
+		cur, err := grab()
+		if err != nil {
+			return prev, nil
+		}
+		if handMotion(prev, cur) < 0.015 {
+			return cur, nil
+		}
+		prev = cur
+	}
+	return prev, nil
+}
+
 // Captures the screen and announces it to the advisor windows.
-func takeShot() (int64, error) {
-	img, err := grab()
+func takeShot() (int64, error) { return shoot(grab) }
+
+// The same, once the screen has stopped moving (automatic reads: turns, rewards, chests, Neow).
+func takeSettledShot() (int64, error) {
+	return shoot(func() (image.Image, error) { return grabSettled(5 * time.Second) })
+}
+
+func shoot(get func() (image.Image, error)) (int64, error) {
+	img, err := get()
 	if err == nil && looksBlank(img) {
 		err = errors.New("the capture came out black (the game may be in exclusive fullscreen). Switch the game to Borderless or Windowed, or use Win+Shift+S and paste")
 	}

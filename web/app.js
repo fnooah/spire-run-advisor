@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.25";
+const APP_VERSION = "1.26";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -432,7 +432,8 @@ document.addEventListener("change", e=>{ const t = e.target; if (t.dataset && t.
 function combatHTML(){
   const R = run(), c = R.combatNow, fresh = c && (Date.now()-c.at < 3*60*1000) && (!c.enc || c.enc===EXL.enc);
   const head = `<div class="room-h"><span class="eyebrow">Fight${EXL.enc?` · ${esc(ENC_NAME(EXL.enc))}`:""}</span><b>This turn</b></div>`;
-  if (!fresh) return head + `<p class="small muted" style="margin:6px 0">${SHOT.busy ? "Reading the fight…" : P.sample ? "Your turn plan shows up here when your turn starts. Press Read screen (Ctrl+Shift+X) to read it now." : "Set up screenshot reading (top right) to get turn plans."}</p>`;
+  if (P.exe?.engine==="ocr") return head + `<p class="small keep-note" style="margin:6px 0">Combat tips need Claude: Windows' text reading can't plan a turn. Switch Screen reading to Claude in ⚙ to get them.</p>`;
+  if (!fresh) return head + `<p class="small keep-note" style="margin:6px 0">${SHOT.busy ? "Reading the fight…" : P.sample ? "Your turn plan shows up here when your turn starts. Press Read screen (Ctrl+Shift+X) to read it now." : "Set up screenshot reading (top right) to get turn plans."}</p>`;
   return head + `<ol class="choices combatplan">${c.plan.map((x,i)=>`<li${i===0?' class="bestc"':""}>${esc(x)}</li>`).join("")}</ol>
     ${c.why?`<p class="small reason" style="margin:4px 0 0">${esc(c.why)}</p>`:""}${c.danger?`<p class="small neg" style="margin:4px 0 0">${esc(c.danger)}</p>`:""}
     <p class="small muted" style="margin:4px 0 0">Read ${Math.max(0,Math.round((Date.now()-c.at)/1000))}s ago. The plan is a suggestion: check it against the screen.</p>`;
@@ -490,7 +491,7 @@ function renderOverlayBar(){
   const U = S.ui;
   bar.innerHTML = `<div class="ovl-row"><span class="livedot${live?" on":""}" aria-hidden="true"></span><b>${esc(CLASSES[S.cls].label)}</b><span>${R.hp}/${R.maxhp} HP</span><span>${R.gold} Gold</span>${R.floor?`<span>Floor ${R.floor}</span>`:""}
     <span class="ovl-acts">${P.sample?`<button class="mini primary" type="button" data-capture title="Or press Ctrl+Shift+X in the game">Read screen</button>`:""}<button class="mini" type="button" data-ovlset aria-expanded="${!!EXL.setOpen}" title="Overlay settings">⚙</button></span></div>
-    <div class="ovl-ct"><label title="Off by default. In fights it reads your screen each turn and suggests what to play (uses Claude Code or your API key each turn)."><input type="checkbox" data-combattips ${S.ui.combatTips?"checked":""}> Combat tips</label></div>
+    <div class="ovl-ct">${P.exe?.engine==="ocr" ? `<label class="muted" title="Windows' text reading can't plan a turn. Switch Screen reading to Claude in ⚙ to use combat tips."><input type="checkbox" disabled> Combat tips <span class="small">(need Claude)</span></label>` : `<label title="Off by default. In fights it reads your screen each turn and suggests what to play (uses Claude Code or your API key each turn)."><input type="checkbox" data-combattips ${S.ui.combatTips?"checked":""}> Combat tips</label>`}</div>
     ${UPD.msg ? `<div class="ovl-stat" role="status">${esc(UPD.msg)}</div>` : UPD.info?.newer && S.ui.updSkip!==UPD.info.latest ? `<div class="ovl-stat">v${esc(UPD.info.latest)} is out. <button class="mini primary" type="button" data-updrun>Update</button> <button class="mini" type="button" data-updskip>Not now</button></div>` : ""}
     ${EXL.enc?`<div class="ovl-where">Fighting <b>${esc(ENC_NAME(EXL.enc))}</b></div>`:""}
     ${EXL.got && Date.now()-EXL.got.at < 150000 ? `<div class="ovl-got" role="status">${EXL.got.parts.map(p=>`<div><b>Got ${esc(p.n)}</b>${p.lab?` <span class="muted">(${esc(p.lab.toLowerCase())} for your deck)</span>`:""}${p.text?`<div class="small muted">${esc(p.text)}</div>`:""}</div>`).join("")}</div>` : ""}
@@ -1085,6 +1086,7 @@ function renderShell(){
   $("refNav").hidden = !isRef;
   const html = document.documentElement;
   html.classList.toggle("reasons", !!S.ui.why);
+  { const cb = $("combatTipsMain"); if (cb){ const off = P.exe?.engine==="ocr"; cb.disabled = off; cb.closest("label").title = off ? "Combat tips need Claude: switch Screen reading to Claude" : ""; } }
   { const slot = $("engineSlot"); if (slot){ const h = engineSelectHTML("engineMain"); if (slot.dataset.h !== h){ slot.dataset.h = h; slot.innerHTML = h; } slot.hidden = !h; } }
   document.querySelectorAll("[data-why]").forEach(b=>{ b.setAttribute("aria-pressed", !!S.ui.why); b.textContent = S.ui.why ? "Hide reasons" : "Show reasons"; });
   const M = run().map, inShop = !!(M && M.inRoom && typeof roomTypeNow==="function" && roomTypeNow(M, run())==="$");
@@ -2017,7 +2019,7 @@ function applyShot(res){
     R.combatNow = {plan: res.combat.plan.slice(0,10).map(x=>String(x).slice(0,120)), why: String(res.combat.why||"").slice(0,300), danger: res.combat.danger ? String(res.combat.danger).slice(0,120) : "", at: Date.now(), enc: EXL.enc||""};
     shotStatus(""); render(); return;
   }
-  if (res?.screen==="combat" && res.combatNote){ shotStatus(res.combatNote, false); return; }
+  if (res?.screen==="combat" && res.combatNote){ run().combatNow = null; shotStatus(res.combatNote, false); render(); return; }
   if (res?.screen==="map" || res?.screen==="combat"){ shotStatus(res.screen==="map" ? "That's the map: the Route tab plans it from your save." : "That's a fight. Read the screen again on the reward, shop, event or card pick that comes next.", false); return; }
   if (res?.screen==="shop" || (!["card_reward","rewards","relic_choice","treasure"].includes(res?.screen) && raw.some(i=>typeof i.price==="number" && i.price>0))){
     snap();
@@ -2184,7 +2186,7 @@ document.addEventListener("click", e=>{
 document.addEventListener("change", e=>{
   const t = e.target, R = run();
   if (t.id==="themeSel"){ S.ui.theme = t.value; document.documentElement.dataset.theme = t.value; save(); return; }
-  if (t.dataset?.engine!=null){ const v = t.value; exeApi("/api/engine", {engine:v}).then(()=>exeRefresh()).then(()=>{ render(); if (OVERLAY) renderOverlayBar(); toast(v==="ocr" ? "Screens are now read with Windows' text recognition" : "Screens are now read with Claude"); }).catch(err=>toast(err.message)); return; }
+  if (t.dataset?.engine!=null){ const v = t.value; if (v==="ocr") run().combatNow = null; exeApi("/api/engine", {engine:v}).then(()=>exeRefresh()).then(()=>{ render(); if (OVERLAY) renderOverlayBar(); toast(v==="ocr" ? "Screens are now read with Windows' text recognition" : "Screens are now read with Claude"); }).catch(err=>toast(err.message)); return; }
   if (t.dataset?.ovlcompact!=null){ S.ui.ovlCompact = t.checked; save(); applyOvlLook(); return; }
   if (t.dataset?.ovlwhy!=null){ S.ui.why = t.checked; render(); return; }
   if (t.dataset?.autoread!=null){ exeApi("/api/ovl", {autoRead: t.checked}).then(j=>{ if (P.exe) P.exe.autoRead = j.autoRead; }).catch(err=>toast(err.message)); return; }

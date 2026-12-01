@@ -433,7 +433,7 @@ function renderRoomNow(a){
       : ask?.err ? `<p class="small neg" role="status">${esc(ask.err)}</p>`
       : ask?.best ? `<div class="askres" role="status"><b>Claude: pick ${esc(ask.opts?.[ask.best-1]?.t || "option "+ask.best)}.</b> ${esc(ask.why)}</div>` : "";
     const canAsk = P.sample && (e || ev.opts?.length) && e?.name!=="Slippery Bridge";
-    html = `<div class="room-h"><span class="eyebrow">Event</span><b>${esc(e?.name||ev.name)}</b><button class="mini" type="button" data-evdone>Done</button></div>${body}${EXE && S.live ? `<p class="small muted ev-got">No need to enter what you get: it's added on its own when you pick your next room.</p>` : ""}
+    html = `<div class="room-h"><span class="eyebrow">Event</span><b>${esc(e?.name||ev.name)}</b><button class="mini" type="button" data-evdone>Done</button></div>${body}${EXE && S.live ? `<p class="small keep-note ev-got">No need to enter what you get: it's added on its own when you pick your next room.</p>` : ""}
       ${canAsk||askHTML?`<div class="offer-tools" style="margin-top:6px">${canAsk&&!ask?.busy?`<button class="btn" type="button" data-evask>${ask?.best?"Ask again":"Ask Claude for a second opinion"}</button>`:""}</div>${askHTML}`:""}`;
   } else if (M && M.inRoom && cur!==M.start && R.roomDone!==cur && M.act===R.act && !(ct==="R" && R.restDone===R.floor)){
     if (ct==="R"){
