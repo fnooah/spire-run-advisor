@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.18";
+const APP_VERSION = "1.22";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -128,6 +128,7 @@ async function exeRefresh(){
 }
 // ---- the .exe also reads your save by itself and keeps the overlay in step ----
 const OVERLAY = !!EXE && location.pathname === "/overlay";
+const GL = {ok:false, last:null, key:"", map:null, turnKey:"", seq:0}; // game link state (gamelink.js)
 const EXL = {since:0, last:0, none:false, me: Math.random().toString(36).slice(2), ver:0, remote:false, pushT:null, mainAlive:false, err:""};
 if (OVERLAY){ document.documentElement.classList.add("overlay"); document.title = "Spire Overlay"; } // the exe finds the overlay window by this exact title
 else document.title = `Spire Run Advisor v${APP_VERSION}`;
@@ -154,10 +155,11 @@ async function exeLiveLoop(){
   let seq = 0, first = true;
   for (;;){
     let j;
-    try { const L = S.live || {}; j = await exeApi(`/api/live?seq=${seq}&have=${L.mtime||0}&sid=${encodeURIComponent(L.sid||"")}&relayRun=${EXL.relayRun||0}`); EXL.err = ""; }
+    try { const L = S.live || {}; j = await exeApi(`/api/live?seq=${seq}&have=${L.mtime||0}&sid=${encodeURIComponent(L.sid||"")}&relayRun=${EXL.relayRun||0}&gseq=${GL.seq||0}`); EXL.err = ""; }
     catch(e){ EXL.err = e.message || "Can't reach the advisor"; renderExeLive(); await sleep(2500); continue; }
     seq = j.seq||0;
     try { exeLiveApply(j, first); } catch(e){ console.error(e); }
+    try { if (j.game){ GL.ok = !!j.game.ok; GL.mode = j.game.mode; if (j.game.data!=null){ GL.seq = j.game.seq; const g = JSON.parse(j.game.data); GL.last = g; if (applyGameLink(g)){ EXL.last = Date.now(); save(); render(); } } else if (!j.game.ok) GL.seq = j.game.seq; } } catch(e){ console.error(e); }
     first = false; renderExeLive(); renderRunBar();
   }
 }
@@ -513,11 +515,14 @@ async function renderStatus(){
     d.saveFound ? row("ok", "Save", `Changed ${ago(d.saveAgoSec)} <code>${esc(d.savePath)}</code>`) : row("warn", "Save", `No run in progress. Looking in <code>${esc(d.saveRoot)}</code>`),
     d.logFound ? row("ok", "Game log", `Changed ${ago(d.logAgoSec)}${d.pendingEvents?`, ${d.pendingEvents} update${d.pendingEvents>1?"s":""} since the last save`:""} <code>${esc(d.logPath)}</code>`) : row("warn", "Game log", `Not found, so rewards show up a room later. <code>${esc(d.logPath)}</code>`),
     row(d.fight||d.room ? "ok" : "warn", "Right now", d.fight ? `Fighting ${esc(ENC_NAME(d.fight))}` : d.room ? `In ${esc(ROOM_NAME[d.room]||d.room)}` : "Nothing yet (start the game)"),
+    row(GL.ok ? "ok" : "warn", "Game link", GL.ok ? `Connected (${esc(GL.mode||"")}): the advisor reads the game's exact state, no screen reading needed.` : `Not installed. For exact readings, install the free STS2 MCP mod: download it from <a href="https://github.com/Gennadiyev/STS2MCP/releases/latest" target="_blank" rel="noopener">its Releases page</a>, put <code>STS2_MCP.dll</code> and <code>STS2_MCP.json</code> in the game's mods folder, start the game and choose Play Modded. <button class="mini" type="button" data-modsfolder>Open the mods folder</button>`),
     row(d.engine ? "ok" : "warn", "Screen reading", d.engine==="claude-code" ? `Claude Code <code>${esc(d.claudePath)}</code>` : d.engine==="api" ? "Your API key" : "Off. Set it up under Screenshots."),
-    row(d.iconsCached ? "ok" : "warn", "Icons", `${d.iconsCached} of the game's relic and potion icons saved${typeof iconLearnedCount==="function"&&iconLearnedCount()?`, ${iconLearnedCount()} learned from you <button class="mini" type="button" id="forgetIcons">Forget learned</button>`:""}`),
+    row(d.iconsCached || /^\d/.test(d.gameIcons||"") ? "ok" : "warn", "Icons", `${/^\d/.test(d.gameIcons||"") ? d.gameIcons : d.gameIcons==="working" ? "Reading the game's icons…" : d.gameIcons ? `Game icons ${d.gameIcons}` : "Game icons not read yet"}; ${d.iconsCached} downloaded${ICONS.test?.relic ? `; self-test: ${ICONS.test.relic.alike + (ICONS.test.potion?.alike||0)} look-alike pairs, double-checked when matching` : ""}${GAME_TEXT.loaded?`; ${GAME_TEXT.added} relics and potions added from the game's text`:""}${typeof iconLearnedCount==="function"&&iconLearnedCount()?`, ${iconLearnedCount()} learned from you <button class="mini" type="button" id="forgetIcons">Forget learned</button>`:""}`),
     row(d.os!=="windows" ? "warn" : d.overlayBrowser ? "ok" : "bad", "Overlay", d.os!=="windows" ? "Stays on top only on Windows" : d.overlayBrowser ? `${d.overlayOpen?"Open":"Closed"} · ${esc(d.overlayBrowser.split(/[\\/]/).slice(-1)[0])}` : "Needs Edge or Chrome"),
   ].join("");
 }
+document.addEventListener("click", e=>{ const b = e.target.closest("[data-modsfolder]"); if (!b) return;
+  exeApi("/api/gamelink/folder", {}).then(j=>toast("Opened " + j.path)).catch(err=>toast(err.message)); });
 function renderExe(){
   const btn = $("exeSetupBtn"), box = $("exePanel"); if (!btn || !box) return;
   btn.hidden = !EXE || OVERLAY; if ($("exeOverlayBtn")) $("exeOverlayBtn").hidden = !EXE || OVERLAY; if (!EXE) { box.hidden = true; return; }
@@ -921,7 +926,7 @@ function rowHTML(x, opts={}){
   const offList = opts.ancient ? S.aOffers : R.offers;
   const offOn = offList.includes(x.id);
   const haveLabel = isRelic ? (haveOn?"Have ✓":"Have") : (R.deck[x.id]?`Have ×${R.deck[x.id]}`:"Have");
-  const sub = isPot ? `${x.pool==="shared"?"":CLASSES[x.pool]?.label+" "}potion · ${x.tier} tier` : isRelic ? (x.pool==="shared"||x.pool==="ancient" ? x.rarity : `${CLASSES[x.pool]?.label} ${x.rarity.toLowerCase()}`) : `${x.type}${x.colorless?" · colorless":""}${x.coop?" · co-op":""}${x.starter?" · starter":""}`;
+  const sub = isPot ? `${x.pool==="shared"||!CLASSES[x.pool]?"":CLASSES[x.pool]?.label+" "}potion · ${x.tier} tier` : isRelic ? (x.pool==="shared"||x.pool==="ancient"||x.pool==="unknown" ? x.rarity : `${CLASSES[x.pool]?.label} ${x.rarity.toLowerCase()}`) : `${x.type}${x.colorless?" · colorless":""}${x.coop?" · co-op":""}${x.starter?" · starter":""}`;
   const upg = opts.showUpg && x.utext && (x.utext!==x.text || (x.ucost && x.ucost!==x.cost)) ? `<span class="upg">Upgraded${x.ucost&&x.ucost!==x.cost?` (cost ${esc(x.ucost)})`:""}: ${diffHTML(x.text,x.utext)}</span>` : "";
   const badge = (opts.fit!=null ? `<span class="fit ${verdict(opts.fit)[0]}" title="Score for your deck">${opts.fit}</span>` : "") + (isPot ? `<span class="delta zero">${esc(x.tier)}</span>` : deltaHTML(x.d, x.low, x.est));
   const shopBtn = opts.shop ? `<button class="mini" data-shopadd="${esc(x.id)}" type="button" aria-label="Add ${esc(x.name)} to the shop">Add</button>` : "";
@@ -948,7 +953,7 @@ function tileHTML(it, i, best, opts={}){
   const li = ([v,w]) => `<li class="${v>0?"plus":v<0?"minus":""}">${linkify(w)}</li>`;
   let face;
   if (c.relic || c.potion){
-    const sub = c.potion ? `${c.tier} tier potion` : (c.pool==="shared"||c.pool==="ancient" ? `${c.rarity} relic` : `${CLASSES[c.pool]?.label} relic`);
+    const sub = c.potion ? `${c.tier} tier potion` : (c.pool==="shared"||c.pool==="ancient"||c.pool==="unknown" ? `${c.rarity} relic` : `${CLASSES[c.pool]?.label} relic`);
     face = `<div class="face ${kind}"><div class="medal" aria-hidden="true">${c.potion?"⚗&#xFE0E;":"✦&#xFE0E;"}</div><div class="fname">${esc(c.name)}</div><div class="ftype">${esc(sub)}</div><p class="ftext">${esc(c.text)}</p></div>`;
   } else {
     const up = it.upg && c.utext;
@@ -1471,6 +1476,47 @@ const saveKeys = n => { const a = keyOf(n), b = keyOf(String(n).replace(/['’]/
 for (const c of [...Object.values(CARDS).flat(), ...COLORLESS]) for (const k of saveKeys(c.name)) SAVE_CARD[k] ||= c;
 for (const r of RELICS) for (const k of saveKeys(r.name)) SAVE_RELIC[k] = r;
 for (const p of POTIONS) for (const k of saveKeys(p.name)) SAVE_POTION[k] = p;
+// Relics and potions the advisor has no ratings for yet (new or rare ones): their exact names and
+// text come from the game's own files on this PC, so they're recognized and shown, marked "No data yet".
+const gameText = d => { let t = String(d||"").replace(/\[\/?[a-z]+[^\]]*\]/gi,""), prev;
+  // game placeholders, innermost first: {Var} -> X, {Var:plural:one|many} -> many, {InCombat: (...)|} -> the out-of-combat text
+  do { prev = t; t = t.replace(/\{([^{}]*)\}/g, (m,c) => !c.includes(":") ? "X" : c.includes("|") ? c.slice(c.lastIndexOf("|")+1) : "X"); } while (t !== prev);
+  return t.replace(/\s+/g," ").trim(); };
+const GAME_TEXT = {cards:{}};
+async function loadGameText(tries=0){
+  if (!EXE) return;
+  let g; try { const r = await fetch("/api/gametext", {headers:{"X-Advisor-Token": EXE.token}}); if (!r.ok) throw 0; g = await r.json(); }
+  catch(e){ if (tries < 6) setTimeout(()=>loadGameText(tries+1), 15000); return; }
+  const skip = t => /\?\?\?$|^(Deprecated|Mock) /.test(t);
+  let added = 0;
+  for (const [id,v] of Object.entries(g.relics||{})){
+    if (!v.t || skip(v.t) || SAVE_RELIC[id] || saveKeys(v.t).some(k=>SAVE_RELIC[k])) continue;
+    const r = {id:"R:"+v.t, name:v.t, pool:"unknown", rarity:"Unknown", text:gameText(v.d), d:null, est:null, tags:[], relic:true, fromGame:true};
+    RELICS.push(r); BY[r.id] = r; SAVE_RELIC[id] = r; for (const k of saveKeys(v.t)) SAVE_RELIC[k] ||= r; added++;
+  }
+  for (const [id,v] of Object.entries(g.potions||{})){
+    if (!v.t || skip(v.t) || SAVE_POTION[id] || saveKeys(v.t).some(k=>SAVE_POTION[k])) continue;
+    const p = {id:"P:"+v.t, name:v.t, pool:"unknown", rarity:"Unknown", text:gameText(v.d), tier:"", note:"No data yet", potion:true, tags:[], fromGame:true};
+    POTIONS.push(p); BY[p.id] = p; SAVE_POTION[id] = p; for (const k of saveKeys(v.t)) SAVE_POTION[k] ||= p; added++;
+  }
+  // card text for cards the advisor doesn't rate (curses, statuses, event cards)
+  for (const [id,v] of Object.entries(g.cards||{})) if (v.t && !skip(v.t)) GAME_TEXT.cards[id] = {name:v.t, text:gameText(v.d)};
+  GAME_TEXT.loaded = true; GAME_TEXT.added = added;
+  // after a game update: say once what's new that the advisor has no ratings for yet
+  const all = [...Object.keys(g.relics||{}).map(k=>"R."+k), ...Object.keys(g.potions||{}).map(k=>"P."+k), ...Object.keys(g.cards||{}).map(k=>"C."+k)];
+  let known = null; try { known = JSON.parse(localStorage.getItem("sraGameKnown")); } catch(e){}
+  if (Array.isArray(known)){
+    const was = new Set(known), fresh = all.filter(k=>!was.has(k)).map(k=>{
+      const [t, id] = [k[0], k.slice(2)], v = (t==="R"?g.relics:t==="P"?g.potions:g.cards)[id];
+      const rated = t==="R" ? !SAVE_RELIC[id]?.fromGame && SAVE_RELIC[id] : t==="P" ? !SAVE_POTION[id]?.fromGame && SAVE_POTION[id] : SAVE_CARD[id];
+      return !rated && v?.t && !skip(v.t) ? v.t : null; }).filter(Boolean);
+    if (fresh.length) GAME_TEXT.fresh = fresh;
+  }
+  try { localStorage.setItem("sraGameKnown", JSON.stringify(all)); } catch(e){}
+  if (GAME_TEXT.fresh && typeof toast==="function") toast(`Game update: ${GAME_TEXT.fresh.length} new card${GAME_TEXT.fresh.length>1?"s, relics or potions":", relic or potion"} with no ratings yet (${GAME_TEXT.fresh.slice(0,4).join(", ")}${GAME_TEXT.fresh.length>4?"…":""}). They're shown with the game's text and judged by your deck.`);
+  if (typeof OCR!=="undefined") OCR._idx = null;
+  if (added && typeof render==="function") render();
+}
 const CURSES = new Set(["CURSE_OF_THE_BELL","INJURY","GUILTY","DECAY","DOUBT","CLUMSY","NORMALITY","POOR_SLEEP","DEBT","GREED","BAD_LUCK","SPORE_MIND","METAMORPHOSIS","FOLLY","ENTHRALLED","ASCENDERS_BANE","REGRET","SHAME","PAIN","PARASITE","WRITHE","DOUBT"]);
 const strip = id => String(id||"").replace(/^[A-Z]+\./,"");
 let lastSave = null;
@@ -1783,6 +1829,7 @@ function matchName(n, kind){
 }
 const SHOT = {busy:false, ctl:null, t0:0, timer:null, msg:"", err:false};
 function shotStatus(msg, err){
+  if (msg && typeof GL!=="undefined" && GL.applying) return; // the game link updates quietly
   SHOT.msg = msg||""; SHOT.err = !!err;
   if (OVERLAY && typeof renderOverlayBar==="function") setTimeout(renderOverlayBar, 0); // the overlay shows reading progress in its bar
   for (const el of [$("shotStatus"), ...document.querySelectorAll("[data-shotstat]")]){
@@ -2200,8 +2247,8 @@ function tipHTML(id, act){
   const x = BY[id]; if (!x) return "";
   const a = analyze();
   let meta, extra = "";
-  if (x.relic) meta = x.pool==="shared"||x.pool==="ancient" ? `${x.rarity} relic` : `${CLASSES[x.pool]?.label} ${x.rarity.toLowerCase()} relic`;
-  else if (x.potion) meta = `${x.pool==="shared"?"":CLASSES[x.pool].label+" "}potion · ${x.tier} tier`;
+  if (x.relic) meta = x.pool==="shared"||x.pool==="ancient"||x.pool==="unknown" ? `${x.rarity} relic` : `${CLASSES[x.pool]?.label} ${x.rarity.toLowerCase()} relic`;
+  else if (x.potion) meta = `${x.pool==="shared"||!CLASSES[x.pool]?"":CLASSES[x.pool].label+" "}potion · ${x.tier} tier`;
   else meta = `${x.cost} · ${x.type}${x.colorless?" · Colorless":""}`;
   const wr = x.potion ? "" : x.d!=null ? `<span class="${x.d>0?"pos":x.d<0?"neg":"zero"}">Runs that take it win ${x.d>0?"+":""}${x.d}%${x.low?" (small sample)":""}</span>` : x.est!=null ? `<span class="zero">No data. My estimate: ${x.est>0?"+":""}${x.est}%</span>` : `<span class="zero">No win-rate data yet</span>`;
   if (!x.relic && !x.potion && x.utext && (x.utext!==x.text || x.ucost!==x.cost)) extra = `<div class="tip-upg">Upgraded${x.ucost&&x.ucost!==x.cost?` (cost ${esc(x.ucost)})`:""}: ${diffHTML(x.text,x.utext)}</div>`;
@@ -2252,3 +2299,4 @@ let tt;
 function toast(m, canUndo){ const t=$("toast"); t.innerHTML = `<span>${esc(m)}</span>${canUndo&&undoSnap?'<button type="button" id="toastUndo">Undo</button>':""}`; t.classList.add("show"); t.classList.toggle("interactive", !!(canUndo&&undoSnap)); clearTimeout(tt); tt=setTimeout(hideToast, canUndo?5000:2400); }
 function hideToast(){ $("toast").classList.remove("show","interactive"); }
 render();
+loadGameText();

@@ -457,6 +457,9 @@ func handleLive(w http.ResponseWriter, r *http.Request) {
 		out["text"] = lv.text
 	}
 	lv.Unlock()
+	if gseq, err := strconv.ParseInt(q.Get("gseq"), 10, 64); err == nil || q.Get("gseq") == "" {
+		out["game"] = gameLinkStatus(gseq)
+	}
 	if st := relayStatus(); st != nil {
 		out["relay"] = st
 		haveRun, _ := strconv.ParseInt(q.Get("relayRun"), 10, 64)

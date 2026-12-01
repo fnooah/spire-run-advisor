@@ -4,3 +4,5 @@ exe/advisor.html
 *.zip
 push-log.txt
 clean-log.txt
+_scratch/
+old versions/

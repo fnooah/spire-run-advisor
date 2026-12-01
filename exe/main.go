@@ -525,6 +525,7 @@ func main() {
 	mux.HandleFunc("/api/capturetest", api("POST", handleCaptureTest))
 	mux.HandleFunc("/api/diag", api("GET", handleDiag))
 	mux.HandleFunc("/api/icon", api("GET", handleIcon))
+	mux.HandleFunc("/api/gametext", api("GET", handleGameText))
 	mux.HandleFunc("/api/ovl", api("POST", handleOvlSettings))
 	mux.HandleFunc("/api/shot", func(w http.ResponseWriter, r *http.Request) {
 		if stalePage(r) {
@@ -540,6 +541,7 @@ func main() {
 	mux.HandleFunc("/api/cctest", api("POST", handleCCTest))
 	mux.HandleFunc("/api/relay", api("POST", handleRelay))
 	mux.HandleFunc("/api/ocr", api("POST", handleOCR))
+	mux.HandleFunc("/api/gamelink/folder", api("POST", handleModsFolder))
 	mux.HandleFunc("/api/handoff", api("POST", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 		go func() { // a newer copy is taking over
@@ -568,6 +570,7 @@ func main() {
 	})
 	startWatcher()
 	startRelay()
+	startGameLink()
 	startHotkey()
 	reopenOverlay := tookOver && closeStaleOverlay()
 	go func() {
@@ -588,5 +591,6 @@ func main() {
 	fmt.Println("Press Ctrl+Shift+O (or Open overlay in the advisor) for an always-on-top overlay.")
 	fmt.Println("Press Ctrl+Shift+X in the game to have Claude read the screen (shops, events, card picks).")
 	fmt.Println("Close this window to quit.")
+	go gameIconsReady() // cut the game's relic/potion icons once per game version
 	_ = http.Serve(ln, mux)
 }

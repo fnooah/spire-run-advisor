@@ -50,6 +50,8 @@ func findSave() (path string, mod time.Time, steamID string) {
 	}
 	for _, name := range names {
 		matches, _ := filepath.Glob(filepath.Join(saveRoot(), "*", "profile*", "saves", name))
+		modded, _ := filepath.Glob(filepath.Join(saveRoot(), "*", "modded", "profile*", "saves", name)) // playing with mods on
+		matches = append(matches, modded...)
 		for _, m := range matches {
 			st, err := os.Stat(m)
 			if err != nil || st.IsDir() {

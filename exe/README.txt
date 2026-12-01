@@ -45,8 +45,10 @@ reads it in one of two ways:
      screenshots" in the header and paste the key.
 Everything else works without either.
 Relic and potion icons: the advisor compares each icon with the game's own icon
-art (downloaded once from Untapped.gg and kept on this PC). When it isn't sure,
-it shows the icon and asks you to name it, and it remembers your answer.
+art. It cuts the icons out of the game's files on this PC (read only, once per
+game update) and keeps them in its cache folder; anything missing is downloaded
+once from Untapped.gg. When it isn't sure, it shows the icon and asks you to
+name it, and it remembers your answer.
 
 Check the setup
 ---------------
@@ -78,6 +80,20 @@ It stays linked between sessions. The run goes through ntfy.sh (a free relay,
 no account) encrypted with your code, so the relay only sees scrambled data.
 No link? The host can still use More -> Share run and teammates press Ctrl+V.
 
+Game link (exact, no screen reading): install the free STS2 MCP mod and the
+advisor reads the game's own state: card rewards, shops, chests, events,
+Ancients, card choices, HP, Gold, relics, potions, the full map (for every
+player in co-op, not just the host) and, with combat tips on, your exact hand
+and the enemies' intents.
+  1. Download it: https://github.com/Gennadiyev/STS2MCP/releases/latest
+  2. Put STS2_MCP.dll and STS2_MCP.json in the game's "mods" folder
+     (More -> Status -> "Open the mods folder" makes and opens it).
+  3. Start the game and choose Play Modded. Status shows "Game link: Connected".
+The advisor only reads from the mod; it never makes moves. Notes: the mod
+opens the chest and the shop list by itself when you walk in, and anything on
+your PC can talk to it while the game runs. Modded play keeps its own saves
+(the advisor finds those too). It isn't a gameplay mod, so co-op still works.
+
 Free screen reading: with no Claude plan and no API key, the advisor reads the
 screen with the text recognition built into Windows 10 and 11 (offline, free).
 It reads card rewards, shop cards and prices, events, Ancients, HP and Gold;
@@ -106,3 +122,8 @@ shortcuts, settings and co-op link carry over). More -> Check for updates
 checks right away. You can also download the zip from
 https://github.com/fnooah/spire-run-advisor/releases and run the new exe: it
 takes over from the old copy.
+
+Third-party code
+----------------
+WebP decoding: golang.org/x/image (BSD licence, Copyright The Go Authors).
+BC7 texture decoding: ported from bcdec by Sergii Kudlai (MIT / public domain).

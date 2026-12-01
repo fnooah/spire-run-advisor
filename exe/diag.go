@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"fmt"
 	"image"
 	"image/jpeg"
 	"net/http"
@@ -31,6 +32,7 @@ type diagInfo struct {
 	Overlay    bool   `json:"overlayOpen"`
 	Browser    string `json:"overlayBrowser"`
 	Icons      int    `json:"iconsCached"`
+	GameIcons  string `json:"gameIcons"`
 }
 
 func gatherDiag() diagInfo {
@@ -46,6 +48,16 @@ func gatherDiag() diagInfo {
 	lv.Unlock()
 	d.Engine, d.ClaudePath = currentEngine()
 	d.Icons = iconCacheCount()
+	gameIcons.Lock()
+	switch gameIcons.state {
+	case "ok":
+		d.GameIcons = fmt.Sprintf("%d from the game's files", gameIcons.count)
+	case "error":
+		d.GameIcons = "not read: " + gameIcons.err
+	default:
+		d.GameIcons = gameIcons.state
+	}
+	gameIcons.Unlock()
 	return d
 }
 

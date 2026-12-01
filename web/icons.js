@@ -5,7 +5,7 @@
 const ICON_N = 32;
 const ICON_SLUG_FIX = {"The Chosen Cheese":"chosen_cheese"};
 const iconSlug = name => ICON_SLUG_FIX[name] || String(name).replace(/['’]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"");
-const ICONS = {refs:new Map(), loading:new Map(), learned:null};
+const ICONS = {refs:new Map(), loading:new Map(), learned:null, alike:new Map(), test:null};
 const LEARN_KEY = "sraIconsLearned";
 const iconCanvas = (w,h) => { const c = document.createElement("canvas"); c.width = w; c.height = h; return c; };
 
@@ -31,11 +31,13 @@ const bytesFromB64 = b => { const s = atob(b), u = new Uint8Array(s.length); for
 function iconRef(x){
   if (!EXE) return Promise.resolve(null);
   const kind = x.relic ? "relic" : x.potion ? "potion" : null; if (!kind) return Promise.resolve(null);
-  const key = x.id; if (ICONS.refs.has(key)) return Promise.resolve(ICONS.refs.get(key));
+  // Yummy Cookie looks different for each character
+  const cookie = x.name==="Yummy Cookie" ? "yummy_cookie_"+({necrobinder:"necro"}[S.cls]||S.cls) : null;
+  const key = cookie ? x.id+"|"+S.cls : x.id; if (ICONS.refs.has(key)) return Promise.resolve(ICONS.refs.get(key));
   if (ICONS.loading.has(key)) return ICONS.loading.get(key);
   const p = (async ()=>{
     try {
-      const r = await fetch(`/api/icon?kind=${kind}&slug=${encodeURIComponent(iconSlug(x.name.replace(/\?+$/,"")))}`, {headers:{"X-Advisor-Token": EXE.token}});
+      const r = await fetch(`/api/icon?kind=${kind}&slug=${encodeURIComponent(cookie || iconSlug(x.name.replace(/\?+$/,"")))}`, {headers:{"X-Advisor-Token": EXE.token}});
       if (!r.ok) throw 0;
       const bmp = await createImageBitmap(await r.blob());
       const S = 128, c = iconCanvas(S,S), g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(bmp, 0, 0, S, S);
@@ -59,11 +61,21 @@ async function iconRefs(list){
   await Promise.all(Array.from({length:8}, worker));
   return out;
 }
-// What could be in this spot: shop relics/potions for your character (plus any rarity outside shops).
-function iconPool(kind, shop){
-  if (kind==="potion") return POTIONS.filter(p=>p.pool==="shared"||p.pool===S.cls);
-  return RELICS.filter(r=>(r.pool==="shared"||r.pool===S.cls||(!shop && r.pool==="ancient")) && (!shop || !["Starter","Event","Ancient"].includes(r.rarity)));
+// What could be in this spot, by screen: shops sell normal relics (the Fake Merchant only fakes),
+// chests and relic picks never hold Ancient, event or shop-only relics, Ancients only offer Ancient relics,
+// and the Fake Merchant's fakes ("Anchor???") show up nowhere else.
+const isFake = r => r.rarity==="Event" && /^Fake /.test(r.name);
+function iconPool(kind, ctx={}){
+  const scr = typeof ctx==="string" ? ctx : ctx.screen || "", mine = x => x.pool==="shared" || x.pool===S.cls;
+  if (kind==="potion") return POTIONS.filter(mine);
+  if (ctx.fake) return RELICS.filter(isFake);
+  if (scr==="ancient") return RELICS.filter(r=>r.pool==="ancient");
+  if (scr==="shop") return RELICS.filter(r=>mine(r) && !["Starter","Event","Ancient"].includes(r.rarity));
+  if (scr==="treasure" || scr==="relic_choice") return RELICS.filter(r=>mine(r) && !["Starter","Event","Ancient","Shop"].includes(r.rarity));
+  return RELICS.filter(r=>(mine(r) || r.pool==="ancient") && !isFake(r)); // events and anything else
 }
+// which screens an icon can show up on together (look-alikes on different screens never compete)
+const iconGroup = r => r.potion ? "potion" : isFake(r) ? "fake" : r.pool==="ancient" ? "ancient" : "normal";
 
 // Every placement of a 32x32 window over the spot, at a few sizes.
 function iconWindows(bmp, box){
@@ -87,16 +99,18 @@ const iconDist = (a, ref) => { let s = 0; const m = ref.m, b = ref.rgb; for (let
 const iconDistFull = (a, b) => { let s = 0; for (let i=0;i<a.length;i++) s += Math.abs(a[i]-b[i]); return s/a.length; };
 
 // Ranks what this spot most likely shows. Returns {rank:[{id,d}], sure, best window, thumbnail}.
-async function matchIcon(bmp, box, kind, shop){
+async function matchIcon(bmp, box, kind, ctx){
   const w = iconWindows(bmp, box); if (!w.wins?.length) return null;
-  const pool = iconPool(kind, shop), refs = await iconRefs(pool), scores = new Map(), bestWin = new Map();
+  const pool = iconPool(kind, ctx), refs = await iconRefs(pool), scores = new Map(), bestWin = new Map();
   for (const [id, ref] of refs){ let best = 1e9, bw = null; for (const win of w.wins){ const d = iconDist(win, ref); if (d < best){ best = d; bw = win; } } scores.set(id, best); bestWin.set(id, bw); }
   // icons you named before count too (they look exactly like your screen)
   const L = iconLearned();
   for (const x of pool){ for (const desc of L[x.id]||[]){ const v = bytesFromB64(desc); let best = 1e9, bw = null; for (const win of w.wins){ const d = iconDistFull(win, v)*0.85; if (d < best){ best = d; bw = win; } } if (!scores.has(x.id) || best < scores.get(x.id)){ scores.set(x.id, best); bestWin.set(x.id, bw); } } }
   const rank = [...scores].map(([id,d])=>({id, d})).sort((p,q)=>p.d-q.d);
   if (!rank.length) return {rank, sure:false, thumb:w.thumb, desc:null};
-  const sure = rank[0].d < 19 && (!rank[1] || rank[1].d - rank[0].d > 5);
+  // icons the self-test found look alike need a clearer win before it's "sure"
+  const alike = rank[1] && ICONS.alike.get(rank[0].id)?.has(rank[1].id);
+  const sure = rank[0].d < 19 && (!rank[1] || rank[1].d - rank[0].d > (alike ? 9 : 5));
   const top = bestWin.get(rank[0].id);
   return {rank, sure, thumb: w.thumb, desc: top ? b64FromBytes(top) : null, winsAll: w.wins};
 }
@@ -113,9 +127,10 @@ async function refineIcons(res, blob){
   const items = res.items.filter(it=>(it.kind==="relic"||it.kind==="potion") && Array.isArray(it.box) && it.box.length===4);
   if (!items.length) return 0;
   let bmp; try { bmp = await createImageBitmap(blob); } catch(e){ return 0; }
-  const shop = res.screen==="shop"; let fixed = 0;
+  // the Fake Merchant's wares are named with "???" on screen
+  const ctx = {screen: res.screen, fake: res.items.some(it=>/\?\?\?\s*$/.test(it.name||""))}; let fixed = 0;
   for (const it of items){
-    const m = await matchIcon(bmp, it.box, it.kind, shop); if (!m) continue;
+    const m = await matchIcon(bmp, it.box, it.kind, ctx); if (!m) continue;
     it.iconThumb = m.thumb; it.iconDesc = m.desc;
     const claude = matchName(it.name, it.kind), top = m.rank[0], topX = top && BY[top.id];
     const claudeRank = claude ? m.rank.findIndex(r=>r.id===claude.id) : -1;
@@ -126,5 +141,24 @@ async function refineIcons(res, blob){
   return fixed;
 }
 // Warm up: fetch the shop icons for your character in the background, so the first shop read is quick.
-function iconPrefetch(){ if (!EXE) return; const run = () => iconRefs([...iconPool("relic", true), ...iconPool("potion", true)]); setTimeout(()=>(window.requestIdleCallback || setTimeout)(run), 8000); }
+function iconPrefetch(){ if (!EXE) return; const run = async () => { await iconRefs([...iconPool("relic", "shop"), ...iconPool("potion", "shop")]); iconSelfTest(); }; setTimeout(()=>(window.requestIdleCallback || setTimeout)(run), 8000); }
+// Self-test: compares every icon with every other one of its kind and notes pairs close enough
+// to be mixed up, so the matcher asks for a clearer win between those (and Status can say how it went).
+async function iconSelfTest(){
+  for (const kind of ["relic","potion"]){
+    const list = (kind==="relic" ? RELICS : POTIONS).filter(x=>x.pool!=="unknown" && !x.fromGame);
+    const refs = [...(await iconRefs(list))];
+    let pairs = 0;
+    for (let i=0;i<refs.length;i++){
+      for (let j=i+1;j<refs.length;j++){
+        const [a, ra] = refs[i], [b, rb] = refs[j];
+        if (iconGroup(BY[a]) !== iconGroup(BY[b])) continue; // never on the same screen
+        const d = (iconDist(rb.rgb, ra) + iconDist(ra.rgb, rb)) / 2;
+        if (d < 24){ pairs++; for (const [x,y] of [[a,b],[b,a]]){ if (!ICONS.alike.has(x)) ICONS.alike.set(x, new Set()); ICONS.alike.get(x).add(y); } }
+      }
+      if (i % 40 === 39) await new Promise(r=>setTimeout(r)); // stay responsive
+    }
+    (ICONS.test ||= {})[kind] = {icons: refs.length, alike: pairs};
+  }
+}
 if (EXE) iconPrefetch();

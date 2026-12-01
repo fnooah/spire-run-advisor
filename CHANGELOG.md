@@ -2,6 +2,29 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.22
+- **Icon matching knows which screen it's on.** Chests and relic picks never consider Ancient, event or shop-only relics; Ancients only consider Ancient relics; the Fake Merchant's fakes are only considered at the Fake Merchant (their names end in "???"). Fewer candidates means fewer mix-ups, and the self-test now finds no look-alikes that could share a screen.
+
+## v1.21
+- **Names and text straight from the game.** The advisor reads every relic, potion and card name and description from the game's files on your PC (read only). Relics or potions it has no ratings for yet are added automatically with the game's exact name and text, marked "No data yet", so they're recognized on screen, through the game link and in saves.
+- **Game update notice:** when a patch adds cards, relics or potions the advisor can't rate yet, it says so once and lists them.
+- **Yummy Cookie** is matched with the right picture for your character.
+- **Icon self-test:** the advisor checks every icon against every other one and asks for a clearer match between the few look-alikes.
+- Status now says "Reading the game's icons…" while it works, and shows the self-test result.
+- push-update.cmd moves older zips into an "old versions" folder.
+
+## v1.20
+- **Relic and potion icons come from the game itself.** The advisor cuts them out of the game's own files on your PC (read only, once per game update), so icon recognition compares against exactly what the game draws. Nobody has to train icons by hand, and it works offline from the first run.
+- Icons the game files don't have still come from Untapped.gg as before.
+- More → Status shows how many game icons were loaded.
+
+## v1.19
+- **Game link**: with the free STS2 MCP mod installed, the advisor reads the game's exact state instead of the screen: card rewards, shops (with prices and removal cost), chests, boss relics, events, Ancients, card choices, HP, Gold, relics and potions.
+- The **map works for every player in co-op** through the game link, not just the host.
+- **Combat tips** use your exact hand, energy and the enemies' intents when the game link is on (no screenshot).
+- Modded play keeps separate saves; the advisor now finds them.
+- More → Status shows the game link and has an "Open the mods folder" button.
+
 ## v1.18
 - **Free screen reading** with no Claude plan and no API key: the text recognition built into Windows 10 and 11 (offline). It reads card rewards, shop cards and prices, the card removal price, events, Ancients, HP and Gold; icon-only relics and potions go through the icon matcher. It's used automatically when nothing else is set up, or pick it under Screenshots.
 - Combat tips still need Claude Code or an API key.

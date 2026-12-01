@@ -77,6 +77,13 @@ goto :done
 :relfail
 echo Note: couldn't publish the release. Open PowerShell, run:  gh auth login   then try again.
 :done
+rem Older zips go into "old versions" so only the newest sits next to this file.
+if not exist "%ZIP%" goto :tidydone
+for %%F in ("Spire Run Advisor v*.zip") do if /i not "%%~nxF"=="%ZIP%" (
+  if not exist "old versions" mkdir "old versions"
+  move /y "%%F" "old versions\" >nul && echo Moved %%~nxF to old versions.
+)
+:tidydone
 echo.
 echo ==========================================
 echo  SUCCESS: pushed to GitHub

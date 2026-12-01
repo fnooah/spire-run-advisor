@@ -38,6 +38,17 @@ func handleIcon(w http.ResponseWriter, r *http.Request) {
 		fail(w, 400, "invalid_request", "Bad icon name")
 		return
 	}
+	// the game's own art first (cut from its files on this PC), then the downloaded copy
+	if gameIconsReady() {
+		g := slug
+		if a, ok := gameIconAlias[slug]; ok {
+			g = a
+		}
+		if b, err := os.ReadFile(filepath.Join(gameIconDir(), kind+"s", g+".png")); err == nil {
+			serveIcon(w, b)
+			return
+		}
+	}
 	path := filepath.Join(iconDir(), kind+"s", slug+".png")
 	if b, err := os.ReadFile(path); err == nil {
 		serveIcon(w, b)
