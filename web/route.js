@@ -157,7 +157,7 @@ function bootsRoutes(M, cur, left, C){
     const next = [];
     for (const st of beam){
       const n = M.pts[st.last]; if (!n) continue;
-      if (n.t==="B" || (!n.k.length && st.p.length)){ done.push(st.p); continue; }
+      if (n.t==="B" || !n.k.length){ if (st.p.length) done.push(st.p); continue; } // (standing on the boss: no route left)
       const kids = new Set(n.k);
       if (st.jl>0) for (const k of rows[rowOf(st.last)+1]||[]) if (!kids.has(k)) next.push({p:[...st.p,k], last:k, jl:st.jl-1});
       for (const k of kids) next.push({p:[...st.p,k], last:k, jl:st.jl});
@@ -172,7 +172,7 @@ function planRoutes(M, a){
   const cur = curNode(M);
   const C = routeCtx(M, a), boots = bootsLeft();
   let paths = routesFrom(M, cur), via = S.ui.rVia;
-  if (boots){ const seen = new Set(paths.map(sig)); for (const p of bootsRoutes(M, cur, boots, C)) if (!seen.has(sig(p))){ seen.add(sig(p)); paths.push(p); } }
+  if (boots){ const seen = new Set(paths.map(sig)); for (const p of bootsRoutes(M, cur, boots, C)) if (p.length && !seen.has(sig(p))){ seen.add(sig(p)); paths.push(p); } }
   if (via && !paths.some(p=>p.includes(via))) via = S.ui.rVia = null;
   const reach = new Set(paths.flat());
   if (via) paths = paths.filter(p=>p.includes(via));

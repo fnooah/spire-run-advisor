@@ -308,7 +308,7 @@ func tailLog() bool {
 	lv.logPartial = append([]byte(nil), b[cut+1:]...)
 	changed := false
 	inFight := lv.enc != ""
-	rewardOpened, treasure, neow := false, false, false
+	rewardOpened, treasure, neow, merchant := false, false, false, false
 	for _, line := range strings.Split(string(b[:cut]), "\n") {
 		was := lv.room
 		if parseLogLine(line) {
@@ -316,6 +316,9 @@ func tailLog() bool {
 		}
 		if lv.room == "Treasure" && was != "Treasure" {
 			treasure = true
+		}
+		if lv.room == "Merchant" && was != "Merchant" {
+			merchant = true
 		}
 		// Neow: the first room of a new run, before any step on the map. Neither the log nor the save
 		// says what Neow offers, so the screen gets read.
@@ -330,6 +333,10 @@ func tailLog() bool {
 	// A treasure room: read the chest's relic once it has had a moment to open.
 	if treasure && lv.logReady && autoReadOn() {
 		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot() }()
+	}
+	// A shop: read what's for sale once the Merchant's wares are on screen (the page looks again if not yet).
+	if merchant && lv.logReady && autoReadOn() {
+		go func() { time.Sleep(2500 * time.Millisecond); _, _ = takeSettledShot() }()
 	}
 	if neow && lv.logReady && autoReadOn() {
 		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot() }() // after Neow's opening line

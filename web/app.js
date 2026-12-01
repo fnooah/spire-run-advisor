@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.26";
+const APP_VERSION = "1.27";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -164,6 +164,7 @@ async function exeLiveLoop(){
   }
 }
 function exeLiveApply(j, first){
+  if ((j.room||"")==="Merchant" && EXL.room!=="Merchant"){ EXL.shopAuto = true; EXL.shopTries = 0; } else if ((j.room||"")!=="Merchant") EXL.shopAuto = false;
   EXL.room = j.room||""; EXL.enc = j.enc||""; EXL.logOK = !!j.log; EXL.neow = !!j.neow;
   if (!first && P.exe && j.engine!=null && j.engine !== (P.exe.pref||"")) exeRefresh(); // changed in another window
   if (first) EXL.shotSeen = j.shot||0; // don't re-read a capture from before this window opened
@@ -494,13 +495,13 @@ function renderOverlayBar(){
     <div class="ovl-ct">${P.exe?.engine==="ocr" ? `<label class="muted" title="Windows' text reading can't plan a turn. Switch Screen reading to Claude in ⚙ to use combat tips."><input type="checkbox" disabled> Combat tips <span class="small">(need Claude)</span></label>` : `<label title="Off by default. In fights it reads your screen each turn and suggests what to play (uses Claude Code or your API key each turn)."><input type="checkbox" data-combattips ${S.ui.combatTips?"checked":""}> Combat tips</label>`}</div>
     ${UPD.msg ? `<div class="ovl-stat" role="status">${esc(UPD.msg)}</div>` : UPD.info?.newer && S.ui.updSkip!==UPD.info.latest ? `<div class="ovl-stat">v${esc(UPD.info.latest)} is out. <button class="mini primary" type="button" data-updrun>Update</button> <button class="mini" type="button" data-updskip>Not now</button></div>` : ""}
     ${EXL.enc?`<div class="ovl-where">Fighting <b>${esc(ENC_NAME(EXL.enc))}</b></div>`:""}
-    ${EXL.got && Date.now()-EXL.got.at < 150000 ? `<div class="ovl-got" role="status">${EXL.got.parts.map(p=>`<div><b>Got ${esc(p.n)}</b>${p.lab?` <span class="muted">(${esc(p.lab.toLowerCase())} for your deck)</span>`:""}${p.text?`<div class="small muted">${esc(p.text)}</div>`:""}</div>`).join("")}</div>` : ""}
+    ${EXL.got && Date.now()-EXL.got.at < 5000 ? `<div class="ovl-got" role="status">${EXL.got.parts.map(p=>`<div><b>Got ${esc(p.n)}</b>${p.lab?` <span class="muted">(${esc(p.lab.toLowerCase())} for your deck)</span>`:""}${p.text?`<div class="small muted">${esc(p.text)}</div>`:""}</div>`).join("")}</div>` : ""}
     ${SHOT.msg?`<div class="ovl-stat${SHOT.err?" neg":""}" role="status">${esc(SHOT.msg)}${SHOT.busy?` <button class="mini" type="button" data-shotcancel>Stop</button>`:""}</div>`:""}
     ${EXL.setOpen?`<div class="ovl-set">
       <label><input type="checkbox" data-ovlcompact ${U.ovlCompact?"checked":""}> Compact</label>
       <label><input type="checkbox" data-ovlwhy ${U.why?"checked":""}> Reasons</label>
       ${engineSelectHTML()}
-      ${P.exe?.engine?`<label title="When a card reward opens, the advisor reads the screen by itself"><input type="checkbox" data-autoread ${P.exe?.autoRead===false?"":"checked"}> Read card rewards by themselves</label>`:""}
+      ${P.exe?.engine?`<label title="When a card reward, shop, chest or Neow appears, the advisor reads the screen by itself"><input type="checkbox" data-autoread ${P.exe?.autoRead===false?"":"checked"}> Read rewards, shops, chests and Neow by themselves</label>`:""}
       ${P.exe?.os==="windows"?`<label title="The overlay disappears when a fight starts and comes back for the rewards"><input type="checkbox" data-ovlfights ${P.exe?.ovlKeepFights?"":"checked"}> Hide in fights</label>`:""}
       <label>See-through <input type="range" min="90" max="255" step="5" value="${P.exe?.ovlAlpha||238}" data-ovlalpha aria-label="Overlay opacity"></label>
       <span>Text <button class="mini" type="button" data-ovlzoom="-1" aria-label="Smaller text">A−</button><button class="mini" type="button" data-ovlzoom="1" aria-label="Bigger text">A+</button></span>
@@ -674,7 +675,7 @@ function analyze(){
 }
 const hasRelic = n => run().relics.includes("R:"+n);
 // Something you just got (from a reward, an event, a shop): say what it is in the overlay, so
-// nothing has to be entered by hand. Shown for a couple of minutes.
+// nothing has to be entered by hand. Shown for 5 seconds.
 function noteGot(names){
   names = names.filter(Boolean); if (!names.length) return;
   const a = analyze(), parts = names.slice(0,3).map(n=>{
@@ -683,7 +684,7 @@ function noteGot(names){
     const sc = scoreAny(x, a).s, [, lab] = verdict(sc);
     return {n, text: x.text, lab: x.relic ? null : lab, relic: !!x.relic}; });
   EXL.got = {at: Date.now(), parts};
-  if (OVERLAY && typeof renderOverlayBar==="function"){ renderOverlayBar(); clearTimeout(EXL.gotT); EXL.gotT = setTimeout(renderOverlayBar, 151000); }
+  if (OVERLAY && typeof renderOverlayBar==="function"){ renderOverlayBar(); clearTimeout(EXL.gotT); EXL.gotT = setTimeout(renderOverlayBar, 5100); }
 }
 // You took one of the Ancient's relics (seen in the save or the game log): that choice is over.
 function ancientTaken(R){
@@ -1895,7 +1896,7 @@ async function readShot(blob){
   if (!P.imgOK){ shotStatus("This Claude view can't send images. Open the advisor in the Claude desktop app or on claude.ai and try again.", true); return; }
   if (!blob || (blob.type && !blob.type.startsWith("image/"))){ shotStatus("That file isn't an image. Pick a PNG or JPG screenshot.", true); return; }
   SHOT.busy = true; SHOT.t0 = Date.now(); SHOT.ctl = new AbortController();
-  const tick = () => shotStatus(`Reading your screenshot… ${Math.round((Date.now()-SHOT.t0)/1000)}s (this can take up to a minute)`);
+  const tick = () => shotStatus(`Reading your screenshot… ${Math.round((Date.now()-SHOT.t0)/1000)}s`);
   tick(); clearInterval(SHOT.timer); SHOT.timer = setInterval(tick, 1000);
   const anyColor = run().relics.some(id=>/other colou?rs|other characters|another character/i.test(BY[id]?.text||""));
   const names = [...visibleCards(CARDS[S.cls]), ...visibleCards(COLORLESS), ...(anyColor ? otherCards() : [])].map(c=>c.name).join(", ");
@@ -1943,6 +1944,12 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
   // at Neow the options appear after its opening line: if this read came too early, look again
   if (res && EXE && EXL.neow && res.screen!=="ancient" && !S.aOffers.length && (EXL.neowTries||0) < 2){
     EXL.neowTries = (EXL.neowTries||0) + 1; shotStatus("Waiting for Neow's offers…"); setTimeout(()=>{ if (EXL.neow && !S.aOffers.length) exeCapture(); }, 4000); return; }
+  // walking into a shop: if the wares weren't on screen yet (the Merchant still talking), look again
+  if (res && EXE && EXL.shopAuto && EXL.room==="Merchant"){
+    if (res.screen==="shop" && res.items?.length) EXL.shopAuto = false;
+    else if ((EXL.shopTries||0) < 3){ EXL.shopTries = (EXL.shopTries||0) + 1; shotStatus("Waiting for the Merchant's wares…"); setTimeout(()=>{ if (EXL.shopAuto && EXL.room==="Merchant") exeCapture(); }, 4000); return; }
+    else EXL.shopAuto = false;
+  }
   if (res){ shotStatus(""); applyShot(res); return; }
   const c = lastErr?.code;
   shotStatus(c==="cancelled" ? "Stopped." : c==="rate_limited" ? (EXE && lastErr?.message ? lastErr.message : "Too many requests right now. Try again in a minute.")

@@ -2,6 +2,13 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.27
+- **Shops are read automatically.** Walk into the Merchant and the advisor reads the wares by itself once they're on screen (it looks again if the Merchant is still talking), then shows what to buy in the overlay.
+- The "Got …" note in the overlay disappears after 5 seconds.
+- The reading status no longer says "this can take up to a minute".
+- Fixed: with Winged Boots, standing on the boss could stop the advisor from drawing the current room.
+- The auto-read setting is now called "Read rewards, shops, chests and Neow by themselves".
+
 ## v1.26
 - **Automatic reads wait for the screen to settle.** Turn plans, card rewards, chests and Neow are captured once your hand and the rewards stop moving (checked every 0.3 s, up to 5 s), so cards still being drawn aren't missed. Read screen / Ctrl+Shift+X still captures instantly.
 - **Combat tips with Windows reading:** the checkbox is greyed out with "(need Claude)", the fight panel says how to switch, and an old turn plan from Claude is cleared instead of lingering.
