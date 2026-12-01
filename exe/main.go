@@ -522,6 +522,7 @@ func main() {
 	mux.HandleFunc("/api/engine", api("POST", handleEngine))
 	mux.HandleFunc("/api/live", api("GET", handleLive))
 	mux.HandleFunc("/api/capture", api("POST", handleCapture))
+	mux.HandleFunc("/api/peek", api("GET", handlePeek))
 	mux.HandleFunc("/api/capturetest", api("POST", handleCaptureTest))
 	mux.HandleFunc("/api/diag", api("GET", handleDiag))
 	mux.HandleFunc("/api/icon", api("GET", handleIcon))

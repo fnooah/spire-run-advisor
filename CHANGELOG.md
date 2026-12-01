@@ -2,6 +2,15 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.28
+- **Card rewards read reliably:** automatic reads wait for the screen to stay still a little longer, and if a card-reward read finds no cards (it caught the rewards list or a fade), the advisor looks again up to twice.
+- **Leaving a room clears it:** picking your next room on the map ends leftover card rewards (logged as skipped), chest advice, shop items, event panels and rest sites.
+- **Rest sites register:** solo games don't log Rest or Smith, so the advisor checks the screen with Windows' free text reading; once Proceed shows, the rest is marked done and your HP updated.
+- **Chest relics:** after a chest is read, the advisor watches your next relic slot and adds the relic (with a "Got …" note) as soon as it lands in your top bar.
+- A relic you take from rewards drops out of the advice right away, and a relic you already own is never suggested.
+- **Better turn plans:** no Block when the enemy isn't attacking, no pointless discards, and spend your energy.
+- Background screen checks run in one window only (the overlay if open).
+
 ## v1.27
 - **Shops are read automatically.** Walk into the Merchant and the advisor reads the wares by itself once they're on screen (it looks again if the Merchant is still talking), then shows what to buy in the overlay.
 - The "Got …" note in the overlay disappears after 5 seconds.

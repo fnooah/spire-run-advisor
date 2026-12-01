@@ -83,7 +83,7 @@ func grabSettled(maxWait time.Duration) (image.Image, error) {
 	if err != nil {
 		return nil, err
 	}
-	deadline := time.Now().Add(maxWait)
+	deadline, calm := time.Now().Add(maxWait), 0
 	for time.Now().Before(deadline) {
 		time.Sleep(300 * time.Millisecond)
 		cur, err := grab()
@@ -91,7 +91,12 @@ func grabSettled(maxWait time.Duration) (image.Image, error) {
 			return prev, nil
 		}
 		if handMotion(prev, cur) < 0.015 {
-			return cur, nil
+			calm++
+			if calm >= 2 { // still for 0.6 s, not just a pause before the cards slide in
+				return cur, nil
+			}
+		} else {
+			calm = 0
 		}
 		prev = cur
 	}
@@ -102,8 +107,35 @@ func grabSettled(maxWait time.Duration) (image.Image, error) {
 func takeShot() (int64, error) { return shoot(grab) }
 
 // The same, once the screen has stopped moving (automatic reads: turns, rewards, chests, Neow).
-func takeSettledShot() (int64, error) {
-	return shoot(func() (image.Image, error) { return grabSettled(5 * time.Second) })
+// why: "reward", "treasure", "shop", "neow" or "turn", so the page can look again if it came too early.
+func takeSettledShot(why string) (int64, error) {
+	id, err := shoot(func() (image.Image, error) { return grabSettled(5 * time.Second) })
+	if err == nil {
+		lv.Lock()
+		if lv.shotID == id {
+			lv.shotWhy = why
+		}
+		lv.Unlock()
+	}
+	return id, err
+}
+
+// GET /api/peek: a quick look at the screen for the page's own checks (is a new relic in the top
+// bar?). Not announced, never read by Claude or the text reader.
+func handlePeek(w http.ResponseWriter, r *http.Request) {
+	img, err := grab()
+	if err != nil {
+		fail(w, 400, "capture_failed", err.Error())
+		return
+	}
+	var buf bytes.Buffer
+	if err := jpeg.Encode(&buf, img, &jpeg.Options{Quality: 85}); err != nil {
+		fail(w, 500, "capture_failed", err.Error())
+		return
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "no-store")
+	_, _ = w.Write(buf.Bytes())
 }
 
 func shoot(get func() (image.Image, error)) (int64, error) {
@@ -123,6 +155,7 @@ func shoot(get func() (image.Image, error)) (int64, error) {
 		return 0, err
 	}
 	lv.shotID++
+	lv.shotWhy = ""
 	lv.shot = buf.Bytes()
 	lv.shotErr = ""
 	lvBump()

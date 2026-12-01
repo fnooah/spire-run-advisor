@@ -59,6 +59,7 @@ var lv = struct {
 	shot        []byte
 	shotClaimed int64
 	shotErr     string
+	shotWhy     string
 	logReady    bool // past the first read of the log (which replays old fights)
 	// co-op: a guest has no current_run.save (the host keeps it), so the run is followed from the log
 	localID  string
@@ -124,6 +125,7 @@ var (
 	reOptT    = regexp.MustCompile(`EventOption title: (.*?) description: (.*?) textKey:`)
 	reRest    = regexp.MustCompile(`Rest site option index \d+ chosen for player (\S+) with success True\. Option: (\w+)`)
 	reSkipRw  = regexp.MustCompile(`Skipping remaining rewards for local player (\S+)`)
+	reVote    = regexp.MustCompile(`Player vote changed for (\S+): ->MapVote`) // picked the next room on the map
 	reMarkup  = regexp.MustCompile(`\[/?[a-z]+\]`)
 )
 
@@ -192,6 +194,8 @@ func parseLogLine(line string) bool {
 	case reRest.MatchString(line): // what you did at a rest site (co-op logs it)
 		m := reRest.FindStringSubmatch(line)
 		return add(liveEvent{K: "rest", P: m[1], X: m[2]})
+	case reVote.MatchString(line): // you've left this room (whatever was left of its rewards is skipped)
+		return add(liveEvent{K: "vote", P: reVote.FindStringSubmatch(line)[1]})
 	case reSkipRw.MatchString(line): // you left rewards behind (skipped the card)
 		m := reSkipRw.FindStringSubmatch(line)
 		return add(liveEvent{K: "skip", P: m[1]})
@@ -332,17 +336,17 @@ func tailLog() bool {
 	// The card choices aren't in the save, so read the screen as soon as the card reward opens.
 	// A treasure room: read the chest's relic once it has had a moment to open.
 	if treasure && lv.logReady && autoReadOn() {
-		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot() }()
+		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot("treasure") }()
 	}
 	// A shop: read what's for sale once the Merchant's wares are on screen (the page looks again if not yet).
 	if merchant && lv.logReady && autoReadOn() {
-		go func() { time.Sleep(2500 * time.Millisecond); _, _ = takeSettledShot() }()
+		go func() { time.Sleep(2500 * time.Millisecond); _, _ = takeSettledShot("shop") }()
 	}
 	if neow && lv.logReady && autoReadOn() {
-		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot() }() // after Neow's opening line
+		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot("neow") }() // after Neow's opening line
 	}
 	if rewardOpened && lv.logReady && autoReadOn() {
-		go func() { time.Sleep(1100 * time.Millisecond); _, _ = takeSettledShot() }()
+		go func() { time.Sleep(1100 * time.Millisecond); _, _ = takeSettledShot("reward") }()
 	}
 	if now := lv.enc != ""; now != inFight && lv.logReady {
 		go overlayCombat(now) // tuck the overlay away during fights
@@ -432,7 +436,7 @@ func startWatcher() {
 				lv.Unlock()
 			}
 			if combatTipsOn() && autoReadOn() && canPlanTurns() && turnStarted() {
-				go func() { _, _ = takeSettledShot() }()
+				go func() { _, _ = takeSettledShot("turn") }()
 			}
 			time.Sleep(400 * time.Millisecond)
 		}
@@ -459,7 +463,7 @@ func handleLive(w http.ResponseWriter, r *http.Request) {
 		lv.Lock()
 	}
 	out := map[string]any{"seq": lv.seq, "sid": lv.sid, "none": lv.none, "mtime": lv.mtime, "steamId": lv.steamID,
-		"events": lv.pending, "neow": atNeow(), "engine": enginePref(), "room": lv.room, "enc": lv.enc, "log": lv.logOK, "shot": lv.shotID, "shotErr": lv.shotErr}
+		"events": lv.pending, "neow": atNeow(), "engine": enginePref(), "room": lv.room, "enc": lv.enc, "log": lv.logOK, "shot": lv.shotID, "shotWhy": lv.shotWhy, "shotErr": lv.shotErr}
 	if lv.pending == nil {
 		out["events"] = []liveEvent{}
 	}

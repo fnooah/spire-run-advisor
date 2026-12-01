@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.27";
+const APP_VERSION = "1.28";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -139,7 +139,7 @@ async function exeStatePush(){
     const j = await exeApi(`/api/state?role=${OVERLAY?"overlay":"main"}`, {by:EXL.me, state:st}); EXL.ver = Math.max(EXL.ver, j.ver||0); } catch(e){}
 }
 async function exeStatePull(){
-  try { const j = await exeApi(`/api/state?role=${OVERLAY?"overlay":"main"}&since=${EXL.ver}`); EXL.mainAlive = !!j.mainAlive;
+  try { const j = await exeApi(`/api/state?role=${OVERLAY?"overlay":"main"}&since=${EXL.ver}`); EXL.mainAlive = !!j.mainAlive; EXL.ovlAlive = !!j.ovlAlive;
     if (j.state && j.by!==EXL.me){ EXL.ver = j.ver; const view = S.view, tab = S.ui?.mtab;
       EXL.remote = true; try { S = j.state; S.view = view || "advisor"; S.ui = Object.assign({}, S.ui, {mtab: tab || "advice"}); render(); } finally { EXL.remote = false; } }
     else if (j.ver > EXL.ver && j.by===EXL.me) EXL.ver = j.ver;
@@ -164,11 +164,13 @@ async function exeLiveLoop(){
   }
 }
 function exeLiveApply(j, first){
+  if (j.room && j.room!==EXL.room){ EXL.rwTries = 0;
+    if (j.room==="RestSite") setTimeout(()=>watchRest(), 0); }
   if ((j.room||"")==="Merchant" && EXL.room!=="Merchant"){ EXL.shopAuto = true; EXL.shopTries = 0; } else if ((j.room||"")!=="Merchant") EXL.shopAuto = false;
   EXL.room = j.room||""; EXL.enc = j.enc||""; EXL.logOK = !!j.log; EXL.neow = !!j.neow;
   if (!first && P.exe && j.engine!=null && j.engine !== (P.exe.pref||"")) exeRefresh(); // changed in another window
   if (first) EXL.shotSeen = j.shot||0; // don't re-read a capture from before this window opened
-  else if ((j.shot||0) > (EXL.shotSeen||0)){ EXL.shotSeen = j.shot; exeTakeShot(j.shot, OVERLAY ? 0 : 600); }
+  else if ((j.shot||0) > (EXL.shotSeen||0)){ EXL.shotSeen = j.shot; EXL.readWhy = j.shotWhy || EXL.retryWhy || ""; EXL.retryWhy = ""; exeTakeShot(j.shot, OVERLAY ? 0 : 600); }
   if (j.shotErr && j.shotErr!==EXL.shotErr && !first){ shotStatus(j.shotErr, true); toast(j.shotErr); }
   EXL.shotErr = j.shotErr||"";
   EXL.localId = j.localId || EXL.localId || null;
@@ -362,7 +364,7 @@ function applyLiveEvent(e){
       logPick(`Took ${nm}`); toast(`Live: took ${nm}`); noteGot([nm]); return true;
     }
     if (/^RELIC\./.test(e.x)){ const x = SAVE_RELIC[k]; if (!x) return false; if (!R.relics.includes(x.id)){ R.relics.push(x.id); if (typeof startPend==="function") startPend(x.name); }
-      ancientTaken(R);
+      ancientTaken(R); R.offers = R.offers.filter(id=>id!==x.id);
       logPick(`Got ${x.name}`); toast(`Live: got ${x.name}`); noteGot([x.name]); return true; }
     if (/^POTION\./.test(e.x)){ const x = SAVE_POTION[k]; R.potions = Math.min(R.potionSlots||5, (R.potions||0)+1); if (x) (R.potionIds ||= []).push(x.id); return true; }
     return false;
@@ -406,6 +408,17 @@ function applyLiveEvent(e){
     if (e.x==="HEAL" && R.maxhp) R.hp = Math.min(R.maxhp, R.hp + Math.floor(R.maxhp*0.3));
     logPick(e.x==="HEAL" ? "Rested" : `Rest site: ${niceId(e.x)}`); return true;
   }
+  if (e.k==="vote"){ // picked the next room on the map: this room is over
+    let ch = false;
+    if (R.offers.length){ const cards = R.offers.some(id=>BY[id] && !BY[id].relic && !BY[id].potion);
+      R.offers = []; R.offerUpg = {}; R.offersFromSave = false; if (cards) logPick("Skipped the reward"); ch = true; }
+    if (R.shop.items.length && clearShop(R)) ch = true;
+    if (R.evNow && !R.evNow.ancient){ R.evNow = null; ch = true; }
+    if (EXL.room==="RestSite" && R.restDone!==R.floor){ R.restDone = R.floor; if (R.map && typeof curNode==="function") R.roomDone = curNode(R.map); ch = true; }
+    if (typeof RBAR!=="undefined") RBAR.key = null;
+    if (SHOT.msg && !SHOT.busy){ shotStatus(""); ch = true; }
+    return ch;
+  }
   if (e.k==="skip"){ if (R.offers.length){ R.offers = []; R.offerUpg = {}; R.offersFromSave = false; logPick("Skipped the reward"); return true; } return false; }
   if (e.k==="runend"){ if (!R.ended){ R.ended = true; return true; } return false; }
   return false;
@@ -420,8 +433,38 @@ async function exeTakeShot(id, delay){
 }
 async function exeCapture(){
   shotStatus("Reading the game screen…");
-  try { const j = await exeApi("/api/capture", {}); EXL.shotSeen = Math.max(EXL.shotSeen||0, j.id); exeTakeShot(j.id, 0); }
+  try { const j = await exeApi("/api/capture", {}); EXL.shotSeen = Math.max(EXL.shotSeen||0, j.id); EXL.readWhy = EXL.retryWhy || ""; EXL.retryWhy = ""; exeTakeShot(j.id, 0); }
   catch(e){ shotStatus(e.message || "Couldn't read the screen.", true); }
+}
+// One window does the background screen checks: the overlay if it's open, else the full advisor.
+const checksHere = () => !!EXE && (OVERLAY || !EXL.ovlAlive);
+// Rest sites: solo games don't log Rest or Smith, so look at the screen (Windows' free text reading,
+// on this PC): once "Proceed" shows and the Rest/Smith buttons are gone, you've used the campfire.
+const RESTW = {key:null, t:null};
+function watchRest(){
+  if (!checksHere() || P.exe?.os!=="windows") return;
+  const key = `${run().act}:${run().floor}`; if (RESTW.key===key) return; RESTW.key = key; clearTimeout(RESTW.t);
+  const started = Date.now();
+  const tick = async () => {
+    if (RESTW.key!==key || EXL.room!=="RestSite" || Date.now()-started > 240000) return;
+    try {
+      const r = await fetch("/api/peek", {headers:{"X-Advisor-Token": EXE.token}});
+      if (r.ok){
+        const o = await exeApi("/api/ocr", {image: await blobToB64(await r.blob())});
+        const words = (o.lines||[]).map(l=>l.text.trim().toLowerCase());
+        const proceed = words.some(w=>/^proceed$/.test(w)), buttons = words.some(w=>/^(rest|smith|lift|toke|dig|recall|cook)$/.test(w));
+        if (proceed && !buttons){
+          const R = run(), res = OCR.interpret(o);
+          if (res.hp && res.hp[1]===R.maxhp && res.hp[0]>R.hp){ logPick(`Rested: ${R.hp} → ${res.hp[0]} HP`); R.hp = res.hp[0]; }
+          R.restDone = R.floor; if (R.map && typeof curNode==="function") R.roomDone = curNode(R.map);
+          if (SHOT.msg && !SHOT.busy) shotStatus("");
+          save(); render(); RESTW.key = key+":done"; return;
+        }
+      }
+    } catch(e){}
+    RESTW.t = setTimeout(tick, 3000);
+  };
+  RESTW.t = setTimeout(tick, 2500);
 }
 // ---- combat tips (optional, off by default) ----
 async function setCombatTips(on){
@@ -1906,7 +1949,7 @@ async function readShot(blob){
   const wantCombat = !!S.ui.combatTips;
   const ca = wantCombat ? analyze() : null, R0 = run();
   const combatAsk = wantCombat ? `
-If the screen is a fight ("combat") and it's the player's turn, also fill "combat" with a plan for THIS turn: read the hand (card names, costs, upgraded), the energy left, every enemy's HP, Block and intent (with damage), the player's HP and Block, and any potions in the top bar. Give "plan": the cards to play in order (and potions only if they're worth it now), each as a short instruction with its target, ending with "End turn"; "why": one or two sentences; "danger": the damage the player takes after this plan if it's still a lot, else null. Play to win the fight with the least HP lost; take a free kill or a big Block when it matters. The player's deck: ${R0.strikes} Strikes, ${R0.defends} Defends, ${Object.entries(R0.deck).map(([id,n])=>(BY[id]?.name||id)+(n>1?" x"+n:"")).join(", ")||"no other cards"}; relics: ${R0.relics.map(id=>BY[id]?.name).filter(Boolean).join(", ")||"starter"}; build: ${ca.lead?ENGINES[S.cls][ca.lead][0]:"undecided"}.${S.coop?" It's a co-op fight: teammates fight the same enemies, so focus the enemy that threatens the party most.":""}` : "";
+If the screen is a fight ("combat") and it's the player's turn, also fill "combat" with a plan for THIS turn: read the hand (card names, costs, upgraded), the energy left, every enemy's HP, Block and intent (with damage), the player's HP and Block, and any potions in the top bar. Give "plan": the cards to play in order (and potions only if they're worth it now), each as a short instruction with its target, ending with "End turn"; "why": one or two sentences; "danger": the damage the player takes after this plan if it's still a lot, else null. Play to win the fight with the least HP lost; take a free kill or a big Block when it matters. Rules: Block only matters against damage coming this turn. If no enemy intends to attack (buffing, debuffing, adding cards, sleeping), don't spend energy on Block: deal damage, play Powers or set up instead, and Weak is worth little. Work out the incoming damage first and Block only that much. Discard a card only when the discard itself does something (a Sly card, a discard payoff such as Tactician or Reflex, or a card that's useless this turn); never throw away a playable attack you could use. Spend all your energy if anything useful can be played. The player's deck: ${R0.strikes} Strikes, ${R0.defends} Defends, ${Object.entries(R0.deck).map(([id,n])=>(BY[id]?.name||id)+(n>1?" x"+n:"")).join(", ")||"no other cards"}; relics: ${R0.relics.map(id=>BY[id]?.name).filter(Boolean).join(", ")||"starter"}; build: ${ca.lead?ENGINES[S.cls][ca.lead][0]:"undecided"}.${S.coop?" It's a co-op fight: teammates fight the same enemies, so focus the enemy that threatens the party most.":""}` : "";
   const prompt = `You are reading a screenshot from Slay the Spire 2 for a ${CLASSES[S.cls].label} player.
 Identify which screen it is and every card, relic or potion being offered. Prefer exact names from these lists; if an item isn't in them, give its name exactly as shown:
 CARDS: ${names}
@@ -1941,6 +1984,12 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
       if (left.length){ await refineIcons({...res, items:left}, blob); left.forEach(it=>{ if (!it.sure){ it.kind = "relic"; } }); } }
   } catch(e){ console.error(e); } }
   SHOT.busy = false; clearInterval(SHOT.timer);
+  // an automatic card-reward read that came before the cards were on screen: look again
+  if (res && EXE && EXL.readWhy==="reward" && !(res.screen==="card_reward" && res.items?.length)){
+    EXL.rwTries = (EXL.rwTries||0) + 1;
+    if (EXL.rwTries <= 2){ shotStatus("Waiting for the cards…"); setTimeout(()=>{ EXL.retryWhy = "reward"; exeCapture(); }, 1500); return; }
+  }
+  if (EXL.readWhy==="reward" && res?.screen==="card_reward") EXL.rwTries = 0;
   // at Neow the options appear after its opening line: if this read came too early, look again
   if (res && EXE && EXL.neow && res.screen!=="ancient" && !S.aOffers.length && (EXL.neowTries||0) < 2){
     EXL.neowTries = (EXL.neowTries||0) + 1; shotStatus("Waiting for Neow's offers…"); setTimeout(()=>{ if (EXL.neow && !S.aOffers.length) exeCapture(); }, 4000); return; }
@@ -2064,7 +2113,9 @@ function applyShot(res){
     const ranked = S.aOffers.map(id=>BY[id]).filter(Boolean).map(c=>({c,...scoreRelic(c,analyze())})).sort((x,y)=>y.s-x.s);
     shotStatus(ranked.length ? `Take ${ranked[0].c.name}${ranked[1]?` (over ${ranked.slice(1).map(x=>x.c.name).join(", ")})`:""}.` : "Couldn't name the relics. Pick them by hand.", !ranked.length); return;
   } else {
-    R.offers = found.map(f=>f.x.id).slice(0,6); R.offerUpg = {}; for (const f of found.slice(0,6)) if (f.upg && f.x.utext) R.offerUpg[f.x.id] = true; unexample(); S.view = "advisor";
+    R.offers = found.filter(f=>!(f.x.relic && R.relics.includes(f.x.id))).map(f=>f.x.id).slice(0,6); R.offerUpg = {}; // (never advise a relic you already have) for (const f of found.slice(0,6)) if (f.upg && f.x.utext) R.offerUpg[f.x.id] = true; unexample(); S.view = "advisor";
+    // a chest: notice when the relic lands in your top bar (the game only saves it at the next room)
+    { const rel = R.offers.filter(id=>BY[id]?.relic); if (rel.length && EXE && EXL.room==="Treasure" && typeof watchRelicBar==="function") watchRelicBar("Treasure", rel); }
     render(); shotStatus(found.length ? `Found ${found.map(f=>f.x.name).join(", ")}.` : "Didn't find any offers on that screen.", !found.length); return;
   }
   render();

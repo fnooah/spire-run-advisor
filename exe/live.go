@@ -101,6 +101,7 @@ var (
 	stBy    string
 	stState json.RawMessage
 	stMain  time.Time // last time a main window pushed or polled
+	stOvl   time.Time // last time the overlay polled
 )
 
 func handleState(w http.ResponseWriter, r *http.Request) {
@@ -130,8 +131,10 @@ func handleState(w http.ResponseWriter, r *http.Request) {
 	defer stMu.Unlock()
 	if role == "main" {
 		stMain = time.Now()
+	} else if role == "overlay" {
+		stOvl = time.Now()
 	}
-	out := map[string]any{"ver": stVer, "mainAlive": time.Since(stMain) < 6*time.Second}
+	out := map[string]any{"ver": stVer, "mainAlive": time.Since(stMain) < 6*time.Second, "ovlAlive": time.Since(stOvl) < 6*time.Second}
 	if stVer > since && stState != nil {
 		out["by"] = stBy
 		out["state"] = stState

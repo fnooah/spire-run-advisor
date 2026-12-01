@@ -66,6 +66,7 @@ async function iconRefs(list){
 // and the Fake Merchant's fakes ("Anchor???") show up nowhere else.
 const isFake = r => r.rarity==="Event" && /^Fake /.test(r.name);
 function iconPool(kind, ctx={}){
+  if (ctx.pool) return ctx.pool;
   const scr = typeof ctx==="string" ? ctx : ctx.screen || "", mine = x => x.pool==="shared" || x.pool===S.cls;
   if (kind==="potion") return POTIONS.filter(mine);
   if (ctx.fake) return RELICS.filter(isFake);
@@ -162,3 +163,55 @@ async function iconSelfTest(){
   }
 }
 if (EXE) iconPrefetch();
+
+// ---- the relic bar: notice a relic the moment it lands in the top bar ----
+// Chest and event relics aren't in the game log (only in the save, once you pick the next room).
+// While you're in a chest or event room, the advisor peeks at the next empty relic slot every few
+// seconds and compares it with the game's own icons: no Claude, no text reading.
+const RBAR = {t:null, key:null};
+function relicSlotBox(W, H, slot){
+  const s = H*0.055, cx = H*(0.081 + 0.063*slot), cy = H*0.112;
+  return [ (cx-s/2)/W*1000, (cy-s/2)/H*1000, (cx+s/2)/W*1000, (cy+s/2)/H*1000 ];
+}
+// A small grey thumbnail of one relic slot, to tell "something new is here" from "still empty".
+function slotThumb(bmp, slot){
+  const [x0,y0,x1,y1] = relicSlotBox(bmp.width, bmp.height, slot), N = 20, c = iconCanvas(N,N), g = c.getContext("2d", {willReadFrequently:true});
+  g.drawImage(bmp, x0/1000*bmp.width, y0/1000*bmp.height, (x1-x0)/1000*bmp.width, (y1-y0)/1000*bmp.height, 0, 0, N, N);
+  const d = g.getImageData(0,0,N,N).data, out = new Float32Array(N*N);
+  for (let i=0;i<N*N;i++) out[i] = (d[i*4]+d[i*4+1]+d[i*4+2])/3;
+  return out;
+}
+const thumbDiff = (a, b) => { let s = 0; for (let i=0;i<a.length;i++) s += Math.abs(a[i]-b[i]); return s/a.length; };
+async function peekBmp(){ try { const r = await fetch("/api/peek", {headers:{"X-Advisor-Token": EXE.token}}); if (!r.ok) return null; return await createImageBitmap(await r.blob()); } catch(e){ return null; } }
+// Is there a new relic in the next slot? Only once the slot changed from how it looked when you came in.
+async function relicBarCheck(pool, base){
+  const bmp = await peekBmp(); if (!bmp) return null;
+  const R = run(), slot = R.relics.length, th = slotThumb(bmp, slot);
+  if (!base.th || base.slot!==slot){ base.th = th; base.slot = slot; return null; } // the empty slot, for comparing
+  if (thumbDiff(th, base.th) < 22) return null; // nothing new there yet
+  const m = await matchIcon(bmp, relicSlotBox(bmp.width, bmp.height, slot), "relic", {pool});
+  const top = m?.rank[0], next = m?.rank[1];
+  if (!top || top.d > 34 || (next && next.d - top.d < 6)) return null; // not sure enough: the save will tell at the next room
+  const x = BY[top.id]; return x && !R.relics.includes(x.id) ? x : null;
+}
+// room: "Treasure"; offered: the relic ids read on the chest screen (only those are compared).
+function watchRelicBar(room, offered){
+  if (typeof checksHere==="function" && !checksHere()) return;
+  const key = `${run().act}:${run().floor}:${room}`;
+  if (RBAR.key===key) return; RBAR.key = key; clearTimeout(RBAR.t);
+  const started = Date.now(), base = {};
+  if (!offered?.length) return;
+  const pool = () => offered.map(id=>BY[id]).filter(Boolean);
+  const tick = async () => {
+    if (RBAR.key!==key || EXL.room!==room || Date.now()-started > 180000) return;
+    const x = await relicBarCheck(pool(), base);
+    if (RBAR.key!==key) return;
+    if (x){ const R = run(); R.relics.push(x.id);
+      R.offers = R.offers.filter(id=>!BY[id]?.relic); if (R.map && typeof curNode==="function") R.roomDone = curNode(R.map);
+      if (typeof logPick==="function") logPick(`Got ${x.name}`);
+      if (SHOT.msg && !SHOT.busy) shotStatus("");
+      noteGot([x.name]); save(); render(); RBAR.key = key+":done"; return; }
+    RBAR.t = setTimeout(tick, 2500);
+  };
+  RBAR.t = setTimeout(tick, 300);
+}
