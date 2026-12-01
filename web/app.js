@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.22";
+const APP_VERSION = "1.25";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -164,7 +164,8 @@ async function exeLiveLoop(){
   }
 }
 function exeLiveApply(j, first){
-  EXL.room = j.room||""; EXL.enc = j.enc||""; EXL.logOK = !!j.log;
+  EXL.room = j.room||""; EXL.enc = j.enc||""; EXL.logOK = !!j.log; EXL.neow = !!j.neow;
+  if (!first && P.exe && j.engine!=null && j.engine !== (P.exe.pref||"")) exeRefresh(); // changed in another window
   if (first) EXL.shotSeen = j.shot||0; // don't re-read a capture from before this window opened
   else if ((j.shot||0) > (EXL.shotSeen||0)){ EXL.shotSeen = j.shot; exeTakeShot(j.shot, OVERLAY ? 0 : 600); }
   if (j.shotErr && j.shotErr!==EXL.shotErr && !first){ shotStatus(j.shotErr, true); toast(j.shotErr); }
@@ -172,7 +173,7 @@ function exeLiveApply(j, first){
   EXL.localId = j.localId || EXL.localId || null;
   EXL.guest = !!j.guest; EXL.relay = j.relay || null; EXL.embarkInfo = j.embark || EXL.embarkInfo || null;
   // Ascension from the game log ("Embarking on a ... run. Ascension: N"), once per run so you can still change it by hand
-  if (j.embark && typeof j.embark.asc==="number" && j.embark.seed!==S.ui.ascSeed){ S.ui.ascSeed = j.embark.seed; const A = Math.min(10, j.embark.asc);
+  if (j.embark && typeof j.embark.asc==="number" && j.embark.seed!==S.ui.ascSeed){ S.ui.ascSeed = j.embark.seed; S.aOffers = []; EXL.neowTries = 0; const A = Math.min(10, j.embark.asc);
     if (S.asc!==A){ S.asc = A; if (!first) toast(`Ascension ${A}: advice adjusted`); setTimeout(render, 0); } }
   const hostRun = j.relayText && j.relayRun!==EXL.relayRun ? j.relayText : null;
   if (j.relayRun) EXL.relayRun = j.relayRun;
@@ -187,6 +188,8 @@ function exeLiveApply(j, first){
   }
   if (!S.live || S.live.sid !== j.sid) return; // waiting for this exe's copy of the save
   for (const e of j.events||[]){ if (e.id > (S.live.ev||0)){ S.live.ev = e.id; if (applyLiveEvent(e)) changed = true; } }
+  // at Neow (first room of a new run): show the Neow panel while the screen is read
+  if (j.neow && !run().evNow?.ancient && !S.aOffers.length){ run().evNow = {ancient:true, name:"Neow", src:"log"}; if (!SHOT.busy && !SHOT.msg) shotStatus("Reading Neow's offers…"); changed = true; }
   roomChanged();
   if (changed){ EXL.last = Date.now(); render(); }
 }
@@ -355,10 +358,11 @@ function applyLiveEvent(e){
       else { const x = SAVE_CARD[k]; if (!x) return false; if (!x.starter) R.deck[x.id] = (R.deck[x.id]||0)+1; }
       const nm = SAVE_CARD[k]?.name || niceId(k);
       if (R.offers.some(id=>BY[id] && !BY[id].relic && !BY[id].potion)){ R.offers = []; R.offerUpg = {}; R.offersFromSave = false; } // you took one: the reward is done
-      logPick(`Took ${nm}`); toast(`Live: took ${nm}`); return true;
+      logPick(`Took ${nm}`); toast(`Live: took ${nm}`); noteGot([nm]); return true;
     }
     if (/^RELIC\./.test(e.x)){ const x = SAVE_RELIC[k]; if (!x) return false; if (!R.relics.includes(x.id)){ R.relics.push(x.id); if (typeof startPend==="function") startPend(x.name); }
-      logPick(`Got ${x.name}`); toast(`Live: got ${x.name}`); return true; }
+      ancientTaken(R);
+      logPick(`Got ${x.name}`); toast(`Live: got ${x.name}`); noteGot([x.name]); return true; }
     if (/^POTION\./.test(e.x)){ const x = SAVE_POTION[k]; R.potions = Math.min(R.potionSlots||5, (R.potions||0)+1); if (x) (R.potionIds ||= []).push(x.id); return true; }
     return false;
   }
@@ -489,16 +493,31 @@ function renderOverlayBar(){
     <div class="ovl-ct"><label title="Off by default. In fights it reads your screen each turn and suggests what to play (uses Claude Code or your API key each turn)."><input type="checkbox" data-combattips ${S.ui.combatTips?"checked":""}> Combat tips</label></div>
     ${UPD.msg ? `<div class="ovl-stat" role="status">${esc(UPD.msg)}</div>` : UPD.info?.newer && S.ui.updSkip!==UPD.info.latest ? `<div class="ovl-stat">v${esc(UPD.info.latest)} is out. <button class="mini primary" type="button" data-updrun>Update</button> <button class="mini" type="button" data-updskip>Not now</button></div>` : ""}
     ${EXL.enc?`<div class="ovl-where">Fighting <b>${esc(ENC_NAME(EXL.enc))}</b></div>`:""}
+    ${EXL.got && Date.now()-EXL.got.at < 150000 ? `<div class="ovl-got" role="status">${EXL.got.parts.map(p=>`<div><b>Got ${esc(p.n)}</b>${p.lab?` <span class="muted">(${esc(p.lab.toLowerCase())} for your deck)</span>`:""}${p.text?`<div class="small muted">${esc(p.text)}</div>`:""}</div>`).join("")}</div>` : ""}
     ${SHOT.msg?`<div class="ovl-stat${SHOT.err?" neg":""}" role="status">${esc(SHOT.msg)}${SHOT.busy?` <button class="mini" type="button" data-shotcancel>Stop</button>`:""}</div>`:""}
     ${EXL.setOpen?`<div class="ovl-set">
       <label><input type="checkbox" data-ovlcompact ${U.ovlCompact?"checked":""}> Compact</label>
       <label><input type="checkbox" data-ovlwhy ${U.why?"checked":""}> Reasons</label>
+      ${engineSelectHTML()}
       ${P.exe?.engine?`<label title="When a card reward opens, the advisor reads the screen by itself"><input type="checkbox" data-autoread ${P.exe?.autoRead===false?"":"checked"}> Read card rewards by themselves</label>`:""}
       ${P.exe?.os==="windows"?`<label title="The overlay disappears when a fight starts and comes back for the rewards"><input type="checkbox" data-ovlfights ${P.exe?.ovlKeepFights?"":"checked"}> Hide in fights</label>`:""}
       <label>See-through <input type="range" min="90" max="255" step="5" value="${P.exe?.ovlAlpha||238}" data-ovlalpha aria-label="Overlay opacity"></label>
       <span>Text <button class="mini" type="button" data-ovlzoom="-1" aria-label="Smaller text">A−</button><button class="mini" type="button" data-ovlzoom="1" aria-label="Bigger text">A+</button></span>
       <button class="mini" type="button" data-exeopen>Full advisor</button><span class="muted">v${APP_VERSION} · Ctrl+Shift+O hides · Ctrl+Shift+X reads the screen</span></div>`:""}`;
   applyOvlLook();
+}
+// Which reader turns screenshots into advice: Claude (Claude Code or an API key) or Windows' own text recognition.
+function engineOptions(){
+  const e = P.exe; if (!e) return [];
+  const o = [];
+  if (e.ccPath) o.push(["claude-code", "Claude (Claude Code)"]);
+  if (e.hasKey) o.push(["api", "Claude (API key)"]);
+  if (e.os==="windows") o.push(["ocr", "Windows (free, offline)"]);
+  return o;
+}
+function engineSelectHTML(id){
+  const o = engineOptions(); if (o.length < 2) return "";
+  return `<label${id?` for="${id}"`:""} title="Claude reads every screen, including icons, and gives combat tips. Windows' text recognition is free and offline but reads text only.">Screen reading <select ${id?`id="${id}" `:""}data-engine>${o.map(([v,l])=>`<option value="${v}"${P.exe.engine===v?" selected":""}>${esc(l)}</option>`).join("")}</select></label>`;
 }
 function applyOvlLook(){
   if (!OVERLAY) return;
@@ -614,7 +633,7 @@ function teamFromSources(){
 function teamCards(){ return S.coop ? new Set(teamFromSources().flatMap(t=>t.cards)) : new Set(); }
 function analyzeRun(R, cls){
   const eng = ENGINES[cls];
-  const a = {gen:{}, pay:{}, block:0, draw:0, weak:0, vuln:0, powers:0, exh:0, x:0, aoe:0, nrg:0, front:0, size:R.strikes+R.defends+(R.curses||0), cls};
+  const a = {gen:{}, pay:{}, atk:0, block:0, draw:0, weak:0, vuln:0, powers:0, exh:0, x:0, aoe:0, nrg:0, front:0, size:R.strikes+R.defends+(R.curses||0), cls};
   for (const k in eng){ a.gen[k]=0; a.pay[k]=0; }
   const addTags = (tags, n, type, cost) => {
     for (const t of tags){ const k = t.slice(1); if (t[0]==="+" && k in a.gen) a.gen[k]+=n; if (t[0]==="*" && k in a.pay) a.pay[k]+=n; }
@@ -623,9 +642,10 @@ function analyzeRun(R, cls){
     if (cls==="defect" && cost==="0" && type==="Attack" && !tags.includes("+zero")) a.gen.zero += n;
     for (const [t,f] of [["blk","block"],["drw","draw"],["weak","weak"],["vuln","vuln"],["exh","exh"],["x","x"],["aoe","aoe"],["nrg","nrg"],["front","front"]]) if (tags.includes(t)) a[f]+=n;
     if (type==="Power") a.powers+=n;
+    if (type==="Attack") a.atk+=n;
   };
   for (const [id,n] of Object.entries(R.deck||{})){ const c = BY[id] || BY["C:"+id]; if (!c) continue; a.size += n; addTags(c.tags, n, c.type, c.cost); }
-  for (const c of CARDS[cls].filter(c=>c.starter)) { if (!(R.deck||{})[c.id]) { a.size+=1; addTags(c.tags,1,c.type,c.cost); } }
+  for (const c of CARDS[cls].filter(c=>c.starter)) { if (!(R.deck||{})[c.id]) { a.size+=1; addTags(c.tags,1,c.type,c.cost); if (c.type==="Attack") a.atk-=1; } }
   for (const rid of R.relics||[]){ const r = BY[rid]; if (!r) continue;
     for (const t of r.tags){ const k=t.slice(1); if (t[0]==="+"&&k in a.gen) a.gen[k]+=1.5; if (t[0]==="*"&&k in a.pay) a.pay[k]+=1; } }
   a.eng = {}; for (const k in eng) a.eng[k] = a.gen[k] + 1.5*a.pay[k];
@@ -643,12 +663,33 @@ function analyze(){
   a.gaps = {
     aoe: a.aoe===0 && !(a.lead==="shiv" && a.pay.shiv>0 && Object.keys(run().deck).includes("Fan of Knives")),
     scale: act>=2 ? (a.powers===0 && !a.lead) : false,
-    block: !a.teamDefense && a.block < (S.asc>=5?4:3),
+    // Defends count for half a Block card; in Act 1 the starting Defends are enough
+    block: !a.teamDefense && a.block + run().defends*0.5 < (act>=2 ? (S.asc>=5?5:4) : 2),
+    // Act 1 fights and elites are won with damage: a deck still hitting with Strikes needs some
+    damage: act===1 && a.atk < 2,
     draw: a.draw < 2,
   };
   return a;
 }
 const hasRelic = n => run().relics.includes("R:"+n);
+// Something you just got (from a reward, an event, a shop): say what it is in the overlay, so
+// nothing has to be entered by hand. Shown for a couple of minutes.
+function noteGot(names){
+  names = names.filter(Boolean); if (!names.length) return;
+  const a = analyze(), parts = names.slice(0,3).map(n=>{
+    const x = RELICS.find(r=>r.name===n) || POTIONS.find(p=>p.name===n) || [...(CARDS[S.cls]||[]), ...COLORLESS].find(c=>c.name===n.replace(/\+$/,""));
+    if (!x) return {n};
+    const sc = scoreAny(x, a).s, [, lab] = verdict(sc);
+    return {n, text: x.text, lab: x.relic ? null : lab, relic: !!x.relic}; });
+  EXL.got = {at: Date.now(), parts};
+  if (OVERLAY && typeof renderOverlayBar==="function"){ renderOverlayBar(); clearTimeout(EXL.gotT); EXL.gotT = setTimeout(renderOverlayBar, 151000); }
+}
+// You took one of the Ancient's relics (seen in the save or the game log): that choice is over.
+function ancientTaken(R){
+  if (!S.aOffers.length || !S.aOffers.some(id=>R.relics.includes(id))) return false;
+  S.aOffers = []; if (R.evNow?.ancient) R.evNow = null;
+  if (typeof SHOT!=="undefined" && SHOT.msg && !SHOT.busy) shotStatus(""); return true;
+}
 const mateWith = card => teamFromSources().find(m=>m.cards.includes(card));
 const mateLabel = (m, i) => m?.host ? "Host" : `Player ${m?.slot || (i!=null ? i+2 : "")}`.trim();
 const mateName = card => { const m = mateWith(card); return m ? mateLabel(m, teamFromSources().indexOf(m)) : "A teammate"; };
@@ -708,6 +749,7 @@ function scoreCard(c, a){
     else if (a.gaps.block) add(6 + (S.asc>=5?3:0), "Fills a gap: you're light on Block");
   }
   if (t.includes("aoe") && a.gaps.aoe) add(act>=2?8:6, "Fills a gap: no AoE yet");
+  if (c.type==="Attack" && !c.starter && a.gaps.damage) add(4, "Act 1 fights and elites need damage, and you're still on Strikes");
   if (a.gaps.scale && (c.type==="Power" || Object.keys(eng).some(k=>t.includes("+"+k)))) add(5, "Fills a gap: your deck doesn't scale yet");
   if (t.includes("drw") && a.gaps.draw) add(3, "Fills a gap: little card draw");
   if (t.includes("front")) add(act==1?6:act==3?-4:0, act==1?"Act 1 rewards upfront damage":"Falls off late");
@@ -881,7 +923,7 @@ function shopItemValue(it, a){
   if (it.id==="REMOVE"){ const R=run(); const v = R.curses>0?30:(R.strikes+R.defends)>0?16:8; const top = removalCandidates(a)[0]; return {v, label:`Card removal${top?` (${top.n})`:""}`}; }
   const x = BY[it.id]; if (!x) return {v:0,label:"?"};
   const sc = scoreAny(x,a).s;
-  let base = x.relic ? sc-38 : x.potion ? (sc-46)*0.6 : sc-52;
+  let base = x.relic ? sc-38 : x.potion ? (sc-50)*0.6 : sc-52;
   if (it.upg && !x.relic && !x.potion && x.utext){ const u = upgradeInfo(x); base += Math.min(15, u.impact*0.6) + 3; }
   return {v:Math.max(0, base), label:x.name+(it.upg && !x.relic && !x.potion ? "+" : "")};
 }
@@ -889,7 +931,10 @@ function planShop(a){
   const R = run(), items = R.shop.items.filter(i=>i.price>0).slice(0,SHOP_MAX);
   const all = [...items];
   if (R.shop.removal>0) all.push({id:"REMOVE", price:R.shop.removal});
-  const vals = all.map(i=>({...i, ...shopItemValue(i,a)}));
+  // Gold you keep isn't worthless: it pays for the next removal, relic or good card. Each item has to
+  // beat what its price would buy later, which matters most early in the run and fades toward the end.
+  const goldVal = 0.07 * Math.max(0.1, 1 - (R.floor||0)/50);
+  const vals = all.map(i=>{ const sv = shopItemValue(i,a); return {...i, ...sv, gross: sv.v, v: sv.v - i.price*goldVal}; });
   // 0/1 knapsack over Gold: best total value you can afford, cheapest on ties
   const G = Math.max(0, Math.min(9999, Math.floor(R.gold||0)));
   const pos = vals.filter(v=>v.v>0 && v.price<=G);
@@ -1040,6 +1085,7 @@ function renderShell(){
   $("refNav").hidden = !isRef;
   const html = document.documentElement;
   html.classList.toggle("reasons", !!S.ui.why);
+  { const slot = $("engineSlot"); if (slot){ const h = engineSelectHTML("engineMain"); if (slot.dataset.h !== h){ slot.dataset.h = h; slot.innerHTML = h; } slot.hidden = !h; } }
   document.querySelectorAll("[data-why]").forEach(b=>{ b.setAttribute("aria-pressed", !!S.ui.why); b.textContent = S.ui.why ? "Hide reasons" : "Show reasons"; });
   const M = run().map, inShop = !!(M && M.inRoom && typeof roomTypeNow==="function" && roomTypeNow(M, run())==="$");
   $("shopDot").hidden = !inShop;
@@ -1132,7 +1178,7 @@ function coopRelicSplit(items){
 // Build crafting in one line: what the deck is turning into, what it needs next, and where this pick fits.
 function buildPlan(a){
   const eng = ENGINES[S.cls], lead = a.lead, need = [];
-  if (a.gaps.aoe) need.push("an AoE card"); if (a.gaps.block) need.push("Block"); if (a.gaps.draw) need.push("draw"); if (a.gaps.scale) need.push("scaling (a Power)");
+  if (a.gaps.damage) need.push("damage"); if (a.gaps.aoe) need.push("an AoE card"); if (a.gaps.block) need.push("Block"); if (a.gaps.draw) need.push("draw"); if (a.gaps.scale) need.push("scaling (a Power)");
   let plan;
   if (lead){ const [lab, gl, pl_] = eng[lead], g = Math.round(a.gen[lead]), p = Math.round(a.pay[lead]);
     plan = `Build: ${lab} (${g} ${pl(gl,g)}, ${p} ${pl(pl_,p)}). ` + (p===0 ? `Next: a ${lab} payoff to cash in.` : g < p*2 ? `Next: more ${lab} ${gl} to feed your payoffs.` : `Next: another ${lab} payoff, or quality cards.`);
@@ -1603,6 +1649,7 @@ function applySavePlayer(d, me, opts={}){
   if (live && !fromSave && sameRun && !prev.offersFromSave){ R.offers = prev.offers||[]; R.offerUpg = prev.offerUpg||{}; }
   R.offersFromSave = fromSave;
   if (typeof roomFromSave==="function"){ try { roomFromSave(d, me, R, prev, sameRun); } catch(e){ R.map = null; } }
+  ancientTaken(R);
   const rmUsed = me.extra_fields?.card_shop_removals_used, here = (d.visited_map_coords||[]).length;
   if (R.shop.atSave!=null && here > R.shop.atSave) clearShop(R); // you've moved on from that shop
   if (sameRun && prev.shop?.removalAt===here){ R.shop.removal = prev.shop.removal; R.shop.removalAt = here; }
@@ -1625,7 +1672,7 @@ function applySavePlayer(d, me, opts={}){
       if (cut.length) logPick(`Removed ${cut.join(", ")}`);
       if (R.act>prev.act) logPick(`Reached Act ${R.act}`);
       const bits = [...gained, ...newRel];
-      if (bits.length) toast(`Live sync: added ${bits.join(", ")}`);
+      if (bits.length){ toast(`Live sync: added ${bits.join(", ")}`); noteGot(bits); }
       else if (fromSave && !prev.offersFromSave) toast("Live sync: new card reward loaded");
     } else {
       logPick(`Live sync started (floor ${floor})`);
@@ -1891,6 +1938,9 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
       if (left.length){ await refineIcons({...res, items:left}, blob); left.forEach(it=>{ if (!it.sure){ it.kind = "relic"; } }); } }
   } catch(e){ console.error(e); } }
   SHOT.busy = false; clearInterval(SHOT.timer);
+  // at Neow the options appear after its opening line: if this read came too early, look again
+  if (res && EXE && EXL.neow && res.screen!=="ancient" && !S.aOffers.length && (EXL.neowTries||0) < 2){
+    EXL.neowTries = (EXL.neowTries||0) + 1; shotStatus("Waiting for Neow's offers…"); setTimeout(()=>{ if (EXL.neow && !S.aOffers.length) exeCapture(); }, 4000); return; }
   if (res){ shotStatus(""); applyShot(res); return; }
   const c = lastErr?.code;
   shotStatus(c==="cancelled" ? "Stopped." : c==="rate_limited" ? (EXE && lastErr?.message ? lastErr.message : "Too many requests right now. Try again in a minute.")
@@ -2134,6 +2184,7 @@ document.addEventListener("click", e=>{
 document.addEventListener("change", e=>{
   const t = e.target, R = run();
   if (t.id==="themeSel"){ S.ui.theme = t.value; document.documentElement.dataset.theme = t.value; save(); return; }
+  if (t.dataset?.engine!=null){ const v = t.value; exeApi("/api/engine", {engine:v}).then(()=>exeRefresh()).then(()=>{ render(); if (OVERLAY) renderOverlayBar(); toast(v==="ocr" ? "Screens are now read with Windows' text recognition" : "Screens are now read with Claude"); }).catch(err=>toast(err.message)); return; }
   if (t.dataset?.ovlcompact!=null){ S.ui.ovlCompact = t.checked; save(); applyOvlLook(); return; }
   if (t.dataset?.ovlwhy!=null){ S.ui.why = t.checked; render(); return; }
   if (t.dataset?.autoread!=null){ exeApi("/api/ovl", {autoRead: t.checked}).then(j=>{ if (P.exe) P.exe.autoRead = j.autoRead; }).catch(err=>toast(err.message)); return; }

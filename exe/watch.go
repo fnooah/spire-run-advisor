@@ -67,6 +67,7 @@ var lv = struct {
 	runEv    []liveEvent // every player event since the run began (or since this log began)
 	gen      int64
 	lastLoc  string
+	roomsRun int // rooms entered since the run began
 	// combat tips: when the player's turn starts
 	lastMove   time.Time // enemies acting
 	turnAsk    time.Time // last turn-start capture
@@ -161,7 +162,7 @@ func parseLogLine(line string) bool {
 				e.Players = append(e.Players, mpPlayer{ID: p[1], Char: p[2]})
 			}
 		}
-		lv.embark, lv.runEv, lv.lastLoc = e, nil, ""
+		lv.embark, lv.runEv, lv.lastLoc, lv.roomsRun = e, nil, "", 0
 		lv.gen++
 		return true
 	case reWrote.MatchString(line):
@@ -222,6 +223,7 @@ func parseLogLine(line string) bool {
 	case reRoom.MatchString(line):
 		lv.room = reRoom.FindStringSubmatch(line)[1]
 		lv.enc = ""
+		lv.roomsRun++
 		add(liveEvent{K: "room"}) // tells a ? room what it turned into
 		return true
 	case reCombat.MatchString(line):
@@ -252,6 +254,12 @@ func parseLogLine(line string) bool {
 		return add(liveEvent{K: "runend"})
 	}
 	return false
+}
+
+// At Neow: the first room of a run that began in this log, and it's an event room.
+// (callers hold lv's lock)
+func atNeow() bool {
+	return lv.embark != nil && lv.embark.InLog && lv.roomsRun == 1 && lv.room == "Event"
 }
 
 // Reads whatever the game added to its log since last time.
@@ -300,7 +308,7 @@ func tailLog() bool {
 	lv.logPartial = append([]byte(nil), b[cut+1:]...)
 	changed := false
 	inFight := lv.enc != ""
-	rewardOpened, treasure := false, false
+	rewardOpened, treasure, neow := false, false, false
 	for _, line := range strings.Split(string(b[:cut]), "\n") {
 		was := lv.room
 		if parseLogLine(line) {
@@ -308,6 +316,11 @@ func tailLog() bool {
 		}
 		if lv.room == "Treasure" && was != "Treasure" {
 			treasure = true
+		}
+		// Neow: the first room of a new run, before any step on the map. Neither the log nor the save
+		// says what Neow offers, so the screen gets read.
+		if lv.room == "Event" && was != "Event" && atNeow() {
+			neow = true
 		}
 		if reCardRw.MatchString(strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "[INFO]"))) {
 			rewardOpened = true
@@ -317,6 +330,9 @@ func tailLog() bool {
 	// A treasure room: read the chest's relic once it has had a moment to open.
 	if treasure && lv.logReady && autoReadOn() {
 		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeShot() }()
+	}
+	if neow && lv.logReady && autoReadOn() {
+		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeShot() }() // after Neow's opening line
 	}
 	if rewardOpened && lv.logReady && autoReadOn() {
 		go func() { time.Sleep(1100 * time.Millisecond); _, _ = takeShot() }()
@@ -436,7 +452,7 @@ func handleLive(w http.ResponseWriter, r *http.Request) {
 		lv.Lock()
 	}
 	out := map[string]any{"seq": lv.seq, "sid": lv.sid, "none": lv.none, "mtime": lv.mtime, "steamId": lv.steamID,
-		"events": lv.pending, "room": lv.room, "enc": lv.enc, "log": lv.logOK, "shot": lv.shotID, "shotErr": lv.shotErr}
+		"events": lv.pending, "neow": atNeow(), "engine": enginePref(), "room": lv.room, "enc": lv.enc, "log": lv.logOK, "shot": lv.shotID, "shotErr": lv.shotErr}
 	if lv.pending == nil {
 		out["events"] = []liveEvent{}
 	}
@@ -493,4 +509,10 @@ func turnStarted() bool {
 	}
 	lv.turnAsk = now
 	return true
+}
+
+func enginePref() string {
+	cfgMu.Lock()
+	defer cfgMu.Unlock()
+	return cfg.Engine
 }

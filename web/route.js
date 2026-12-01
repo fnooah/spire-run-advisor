@@ -57,7 +57,9 @@ function roomFromSave(d, me, R, prev, sameRun){
     }
   }
   // keep an event you read from a screenshot or picked by hand while you're still in that room
-  if (!R.evNow && sameRoom && prev.evNow && prev.evNow.src!=="save") R.evNow = prev.evNow;
+  // (but not an Ancient you've already chosen from: the save records the pick)
+  const ancientDone = (st?.ancient_choice||[]).some(c=>c.was_chosen);
+  if (!R.evNow && sameRoom && prev.evNow && prev.evNow.src!=="save" && !(prev.evNow.ancient && ancientDone)) R.evNow = prev.evNow;
   return cur;
 }
 const curNode = M => M.visited.length ? M.visited[M.visited.length-1] : M.start;
@@ -135,15 +137,47 @@ function simRoute(M, path, C, over={}){
   return {score: v - risk*C.sty.W, v, risk, steps, hBoss: boss ? boss.hb : h, evI};
 }
 const sig = p => p.join(">");
+// ---- Winged Boots: "You may ignore paths when choosing the next room to travel to 3 times" ----
+// Each charge lets you fly to any room on the next row. Charges last the whole run, so a jump
+// has to be clearly better than the normal paths to be worth spending.
+const BOOTS_COST = 6;
+function bootsLeft(){
+  const R = run(); if (!R.relics?.includes("R:Winged Boots")) return 0;
+  const used = (R.relicProps?.["R:Winged Boots"]?.ints||[]).find(i=>i.name==="TimesUsed")?.value || 0;
+  return Math.max(0, 3 - used);
+}
+const isJump = (M, from, to) => !(M.pts[from]?.k||[]).includes(to);
+const jumpsIn = (M, cur, p) => p.reduce((n,k,i)=>n + (isJump(M, i ? p[i-1] : cur, k) ? 1 : 0), 0);
+function rowNodes(M){ if (M._rows) return M._rows; const rows = {}; for (const k of Object.keys(M.pts)) (rows[rowOf(k)] ||= []).push(k); return M._rows = rows; }
+// Best routes when some steps may be jumps: walk row by row, keeping the most promising few hundred.
+function bootsRoutes(M, cur, left, C){
+  const rows = rowNodes(M), W = 300, done = [];
+  let beam = [{p:[], last:cur, jl:left}];
+  for (let guard=0; beam.length && guard<30; guard++){
+    const next = [];
+    for (const st of beam){
+      const n = M.pts[st.last]; if (!n) continue;
+      if (n.t==="B" || (!n.k.length && st.p.length)){ done.push(st.p); continue; }
+      const kids = new Set(n.k);
+      if (st.jl>0) for (const k of rows[rowOf(st.last)+1]||[]) if (!kids.has(k)) next.push({p:[...st.p,k], last:k, jl:st.jl-1});
+      for (const k of kids) next.push({p:[...st.p,k], last:k, jl:st.jl});
+    }
+    for (const st of next) st.sc = simRoute(M, st.p, C).score - (left-st.jl)*BOOTS_COST;
+    next.sort((x,y)=>y.sc-x.sc);
+    beam = next.slice(0, W);
+  }
+  return done;
+}
 function planRoutes(M, a){
   const cur = curNode(M);
+  const C = routeCtx(M, a), boots = bootsLeft();
   let paths = routesFrom(M, cur), via = S.ui.rVia;
+  if (boots){ const seen = new Set(paths.map(sig)); for (const p of bootsRoutes(M, cur, boots, C)) if (!seen.has(sig(p))){ seen.add(sig(p)); paths.push(p); } }
   if (via && !paths.some(p=>p.includes(via))) via = S.ui.rVia = null;
+  const reach = new Set(paths.flat());
   if (via) paths = paths.filter(p=>p.includes(via));
   if (!paths.length) return {cur, list:[], reach:new Set()};
-  const reach = new Set(routesFrom(M, cur).flat());
-  const C = routeCtx(M, a);
-  const rank = ctx => paths.map(p=>({p, ...simRoute(M,p,ctx)})).sort((x,y)=>y.score-x.score);
+  const rank = ctx => paths.map(p=>{ const r = simRoute(M,p,ctx), j = boots ? jumpsIn(M, cur, p) : 0; return {p, ...r, jumps:j, jumpRows: j ? p.filter((k,i)=>isJump(M, i?p[i-1]:cur, k)).map(rowOf) : [], score: r.score - j*BOOTS_COST}; }).sort((x,y)=>y.score-x.score);
   const main = rank(C), best = main[0];
   const list = [{label:"Best for you", r:best}];
   const seen = new Set([sig(best.p)]);
@@ -154,13 +188,14 @@ function planRoutes(M, a){
   if (S.ui.rStyle!=="greedy") addAlt(nE(greedy)>nE(best) ? "More elites" : "Greedier", greedy);
   const maxE = Math.max(...main.map(nE)); if (maxE>nE(best)) addAlt("Most elites", main.find(r=>nE(r)===maxE));
   if (C.gold0>=150){ const maxS = Math.max(...main.map(nS)); if (maxS>nS(best)) addAlt("More shops", main.find(r=>nS(r)===maxS)); }
-  return {cur, C, list:list.slice(0,4), best, reach, via};
+  if (boots && !list.some(it=>it.r.jumps)){ const bj = main.find(r=>r.jumps); if (bj && bj.score > best.score - 12) addAlt("With Winged Boots", bj); }
+  return {cur, C, list:list.slice(0,4), best, reach, via, boots};
 }
 const danger = r => r.steps.reduce((d,s)=>d + ({E:3, M:1, "?":0.3, R:-1.5}[s.t]||0), 0);
 function forksAhead(M, plan){
   const {cur, C, best} = plan, path = [cur, ...best.p], out = [];
   for (let i=0; i<path.length-1 && out.length<6; i++){
-    const node = M.pts[path[i]]; if (!node || node.k.length<2) continue;
+    const node = M.pts[path[i]]; if (!node || node.k.length<2 || !node.k.includes(path[i+1])) continue;
     const chosen = path[i+1], st = i===0 ? {h:C.h0, gold:C.gold0, evI:0} : {h:best.steps[i-1].ha, gold:best.steps[i-1].ga, evI:best.steps.slice(0,i).filter(s=>s.t==="?").length};
     const subs = node.k.map(k=>({k, ps:startingWith(M,k)}));
     const choiceAt = h => { let b = null; for (const s of subs) for (const p of s.ps){ const r = simRoute(M,p,C,{h, gold:st.gold, evI:st.evI}); if (!b || r.score>b.r.score) b = {k:s.k, r}; } return b; };
@@ -199,9 +234,11 @@ function routeSummary(r){
   if (shops.length) bits.push(shops.map(s=>`shop on row ${rowOf(s.k)}${s.gb>=50?` with about ${Math.round(s.gb/5)*5} Gold`:""}`).join(", "));
   const el = by("E"); bits.push(el.length ? `${el.length===1?"an elite":"elites"} on row${el.length>1?"s":""} ${listJoin(el.map(s=>rowOf(s.k)))}` : "no elites");
   const rs = by("R"); if (rs.length) bits.push(`rest site${rs.length>1?"s":""} on ${listJoin(rs.map(s=>rowOf(s.k)))}`);
-  const s = bits.join(", "); return s[0].toUpperCase()+s.slice(1)+".";
+  const s = bits.join(", "); return s[0].toUpperCase()+s.slice(1)+"."+(r.jumps ? ` Uses Winged Boots ${r.jumps===1?"once":r.jumps+" times"}${r.jumpRows?.length?` (row${r.jumpRows.length>1?"s":""} ${listJoin(r.jumpRows)})`:""}.` : "");
 }
 function directionTo(M, from, to){
+  if (isJump(M, from, to)){ const row = [...(rowNodes(M)[rowOf(to)]||[])].sort((x,y)=>colOf(x)-colOf(y)), j = row.indexOf(to), m = row.length;
+    return `using Winged Boots to fly to the ${j===0?"leftmost":j===m-1?"rightmost":`${ordinal(j+1)} from the left`} one`; }
   const kids = [...(M.pts[from]?.k||[])].sort((x,y)=>colOf(x)-colOf(y)), n = kids.length, i = kids.indexOf(to);
   if (n<=1) return "the only path";
   if (i===0) return "the leftmost path";
@@ -230,6 +267,7 @@ function mapSVG(M, plan, selR){
   const cur = plan?.cur || curNode(M);
   if (plan) for (const it of plan.list) if (it.r!==selR) out.push(poly([cur, ...it.r.p], "r alt"));
   if (selR) out.push(poly([cur, ...selR.p], "r sel"));
+  if (selR?.jumps) [cur, ...selR.p].forEach((k,i,a)=>{ if (i && isJump(M, a[i-1], k)) out.push(line(a[i-1], k, "r jump")); });
   const on = new Set(selR ? selR.p : []);
   for (const [k,n] of Object.entries(M.pts)){
     const [x,y] = xy(k), big = n.t==="B" || n.t==="A";
@@ -245,7 +283,7 @@ function mapSVG(M, plan, selR){
   }
   return `<svg class="rmap" viewBox="0 0 ${W} ${H}" role="group" aria-label="Act ${M.act} map. Tap a room to plan a route through it.">${out.join("")}</svg>`;
 }
-const legendHTML = () => ["M","E","?","R","$","T"].map(t=>`<span class="rc"><i class="f-${TYPE_CLS[t]}">${t}</i>${TYPE_NAME[t]}</span>`).join("") + `<span class="rc"><b class="sw sel"></b>Plan</span><span class="rc"><b class="sw alt"></b>Other routes</span>`;
+const legendHTML = () => ["M","E","?","R","$","T"].map(t=>`<span class="rc"><i class="f-${TYPE_CLS[t]}">${t}</i>${TYPE_NAME[t]}</span>`).join("") + `<span class="rc"><b class="sw sel"></b>Plan</span><span class="rc"><b class="sw alt"></b>Other routes</span>` + (bootsLeft() ? `<span class="rc"><b class="sw sel jump"></b>Winged Boots (${bootsLeft()} left)</span>` : "");
 const countsHTML = r => ["E","$","R","?","M"].map(t=>{ const n = r.steps.filter(s=>s.t===t).length; return n ? `<span class="rc"><i class="f-${TYPE_CLS[t]}" aria-hidden="true">${t}</i>${n}<span class="sr"> ${TYPE_NAME[t]}${n>1?"s":""}</span></span>` : ""; }).join("");
 
 // ---------- Route view ----------
@@ -395,7 +433,7 @@ function renderRoomNow(a){
       : ask?.err ? `<p class="small neg" role="status">${esc(ask.err)}</p>`
       : ask?.best ? `<div class="askres" role="status"><b>Claude: pick ${esc(ask.opts?.[ask.best-1]?.t || "option "+ask.best)}.</b> ${esc(ask.why)}</div>` : "";
     const canAsk = P.sample && (e || ev.opts?.length) && e?.name!=="Slippery Bridge";
-    html = `<div class="room-h"><span class="eyebrow">Event</span><b>${esc(e?.name||ev.name)}</b><button class="mini" type="button" data-evdone>Done</button></div>${body}
+    html = `<div class="room-h"><span class="eyebrow">Event</span><b>${esc(e?.name||ev.name)}</b><button class="mini" type="button" data-evdone>Done</button></div>${body}${EXE && S.live ? `<p class="small muted ev-got">No need to enter what you get: it's added on its own when you pick your next room.</p>` : ""}
       ${canAsk||askHTML?`<div class="offer-tools" style="margin-top:6px">${canAsk&&!ask?.busy?`<button class="btn" type="button" data-evask>${ask?.best?"Ask again":"Ask Claude for a second opinion"}</button>`:""}</div>${askHTML}`:""}`;
   } else if (M && M.inRoom && cur!==M.start && R.roomDone!==cur && M.act===R.act && !(ct==="R" && R.restDone===R.floor)){
     if (ct==="R"){

@@ -225,6 +225,9 @@ func handleEngine(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "upstream_error", "Couldn't save the setting: "+err.Error())
 		return
 	}
+	lv.Lock()
+	lvBump() // other open windows (overlay, advisor) pick up the change right away
+	lv.Unlock()
 	handleStatus(w, r)
 }
 

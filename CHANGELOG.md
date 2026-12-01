@@ -2,6 +2,21 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.25
+- **The overlay tells you what you got.** Relics, cards and potions from events, rewards and shops show up at the top of the overlay ("Got Venerable Tea Set") with what they do, so nothing needs entering by hand. Event rewards appear when you pick your next room (that's when the game saves them).
+- Event panels say that what you get is added on its own.
+
+## v1.24
+- **Winged Boots in the route planner.** With Winged Boots, routes can fly to any room on the next row. The advisor reads how many charges you have left from your save and only spends one when it's clearly better than the normal paths (they have to last the whole run). Jumps show as a dotted gold segment on the map, the route text says which rows use them, and the next step says when to fly.
+
+## v1.23
+- **Neow is read automatically.** The first room of a new run is recognized as Neow and the screen is read by itself (with a retry if the relics aren't showing yet). The overlay shows the Neow panel right away instead of map advice, and last run's offers no longer carry over.
+- The Neow/Ancient panel **clears by itself** once you take one of the relics.
+- **Smarter card picks early on:** your starting Defends now count toward Block (no more "light on Block" at floor 2), and in Act 1 attacks get credit while you're still relying on Strikes.
+- **Shops value the Gold you keep.** Every buy has to beat what its price would get you later (most important early in a run), so average potions no longer fill every spare bit of Gold. Strong potions still get bought.
+- **Choose how screens are read:** Claude or Windows' free text recognition, from the overlay's ⚙ settings or More in the full advisor.
+- **Tighter overlay:** card rewards, shops and relic choices show one row per pick (name, verdict, Take); reasons appear when Reasons is on. Ancient options sit next to their "I took this" button.
+
 ## v1.22
 - **Icon matching knows which screen it's on.** Chests and relic picks never consider Ancient, event or shop-only relics; Ancients only consider Ancient relics; the Fake Merchant's fakes are only considered at the Fake Merchant (their names end in "???"). Fewer candidates means fewer mix-ups, and the self-test now finds no look-alikes that could share a screen.
 
