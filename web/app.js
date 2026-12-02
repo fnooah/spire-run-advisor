@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.28";
+const APP_VERSION = "1.29";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -165,7 +165,8 @@ async function exeLiveLoop(){
 }
 function exeLiveApply(j, first){
   if (j.room && j.room!==EXL.room){ EXL.rwTries = 0;
-    if (j.room==="RestSite") setTimeout(()=>watchRest(), 0); }
+    if (j.room==="RestSite") setTimeout(()=>watchRest(), 0);
+    if (j.room==="Merchant") setTimeout(()=>watchShop(), 0); }
   if ((j.room||"")==="Merchant" && EXL.room!=="Merchant"){ EXL.shopAuto = true; EXL.shopTries = 0; } else if ((j.room||"")!=="Merchant") EXL.shopAuto = false;
   EXL.room = j.room||""; EXL.enc = j.enc||""; EXL.logOK = !!j.log; EXL.neow = !!j.neow;
   if (!first && P.exe && j.engine!=null && j.engine !== (P.exe.pref||"")) exeRefresh(); // changed in another window
@@ -436,6 +437,43 @@ async function exeCapture(){
   try { const j = await exeApi("/api/capture", {}); EXL.shotSeen = Math.max(EXL.shotSeen||0, j.id); EXL.readWhy = EXL.retryWhy || ""; EXL.retryWhy = ""; exeTakeShot(j.id, 0); }
   catch(e){ shotStatus(e.message || "Couldn't read the screen.", true); }
 }
+// Marks a shop item bought (the Bought button, or a Gold drop that matches its price).
+function shopBuy(idx, paid){
+  const R = run(), it = R.shop.items[idx], x = it && BY[it.id]; if (!x) return false;
+  if (x.relic){ if (!R.relics.includes(x.id)) R.relics.push(x.id); if (typeof startPend==="function") startPend(x.name); }
+  else if (x.potion) R.potions = Math.min(R.potionSlots||5, R.potions+1);
+  else { R.deck[x.id] = (R.deck[x.id]||0)+1; if (it.upg || (hasRelic("Toxic Egg") && x.type==="Skill")) R.upg[x.id] = Math.min(R.deck[x.id], (R.upg[x.id]||0)+1); }
+  R.gold = Math.max(0, paid!=null ? R.gold - paid : R.gold - (it.price||0)); R.shop.items.splice(idx,1); if (hasRelic("Maw Bank")) R.mawActive = false; (R.shop.bought ||= []).push(x.id);
+  logPick(`Bought ${x.name}${it.upg?"+":""}${it.price?` (${paid ?? it.price} Gold)`:""}`); toast(`Bought ${x.name}`, true);
+  noteGot([x.name]);
+  render(); return true;
+}
+// Shops without the game link: watch your Gold in the top bar (Windows' free text reading). When it
+// drops by an item's price (half price after a Membership Card), that item was bought.
+const SHOPW = {key:null, t:null};
+function watchShop(){
+  if (!checksHere() || P.exe?.os!=="windows") return;
+  const key = `${run().act}:${run().floor}`; if (SHOPW.key===key) return; SHOPW.key = key; clearTimeout(SHOPW.t);
+  const started = Date.now();
+  const tick = async () => {
+    if (SHOPW.key!==key || EXL.room!=="Merchant" || Date.now()-started > 900000) return;
+    if (!GL.ok && run().shop.items.length && !SHOT.busy) try {
+      const r = await fetch("/api/peek", {headers:{"X-Advisor-Token": EXE.token}});
+      if (r.ok){
+        const o = await exeApi("/api/ocr", {image: await blobToB64(await r.blob())}), res = OCR.interpret(o), R = run();
+        if (typeof res.gold==="number" && res.gold < R.gold && R.gold - res.gold <= 600){
+          const dropped = R.gold - res.gold, half = hasRelic("Membership Card");
+          const idx = R.shop.items.findIndex(i=>i.price && [i.price, Math.ceil(i.price/2), Math.floor(i.price/2)].slice(0, half?3:1).some(p=>Math.abs(p-dropped)<=1));
+          if (idx>=0) shopBuy(idx, dropped);
+          else if (R.shop.removal && Math.abs((half?Math.ceil(R.shop.removal/2):R.shop.removal) - dropped)<=1){ R.gold = res.gold; logPick(`Card removal (${dropped} Gold)`); toast("Card removal bought"); render(); }
+          else { R.gold = res.gold; render(); }
+        }
+      }
+    } catch(e){}
+    SHOPW.t = setTimeout(tick, 3000);
+  };
+  SHOPW.t = setTimeout(tick, 4000);
+}
 // One window does the background screen checks: the overlay if it's open, else the full advisor.
 const checksHere = () => !!EXE && (OVERLAY || !EXL.ovlAlive);
 // Rest sites: solo games don't log Rest or Smith, so look at the screen (Windows' free text reading,
@@ -476,11 +514,11 @@ document.addEventListener("change", e=>{ const t = e.target; if (t.dataset && t.
 function combatHTML(){
   const R = run(), c = R.combatNow, fresh = c && (Date.now()-c.at < 3*60*1000) && (!c.enc || c.enc===EXL.enc);
   const head = `<div class="room-h"><span class="eyebrow">Fight${EXL.enc?` · ${esc(ENC_NAME(EXL.enc))}`:""}</span><b>This turn</b></div>`;
-  if (P.exe?.engine==="ocr") return head + `<p class="small keep-note" style="margin:6px 0">Combat tips need Claude: Windows' text reading can't plan a turn. Switch Screen reading to Claude in ⚙ to get them.</p>`;
+  if (P.exe?.engine==="ocr" && !GL.ok) return head + `<p class="small keep-note" style="margin:6px 0">Combat tips need Claude: Windows' text reading can't plan a turn. Switch Screen reading to Claude in ⚙ to get them.</p>`;
   if (!fresh) return head + `<p class="small keep-note" style="margin:6px 0">${SHOT.busy ? "Reading the fight…" : P.sample ? "Your turn plan shows up here when your turn starts. Press Read screen (Ctrl+Shift+X) to read it now." : "Set up screenshot reading (top right) to get turn plans."}</p>`;
   return head + `<ol class="choices combatplan">${c.plan.map((x,i)=>`<li${i===0?' class="bestc"':""}>${esc(x)}</li>`).join("")}</ol>
     ${c.why?`<p class="small reason" style="margin:4px 0 0">${esc(c.why)}</p>`:""}${c.danger?`<p class="small neg" style="margin:4px 0 0">${esc(c.danger)}</p>`:""}
-    <p class="small muted" style="margin:4px 0 0">Read ${Math.max(0,Math.round((Date.now()-c.at)/1000))}s ago. The plan is a suggestion: check it against the screen.</p>`;
+    <p class="small muted" style="margin:4px 0 0">${c.local ? "Free planner (from the game link): it follows simple rules, so trust your own read on tricky turns." : `Read ${Math.max(0,Math.round((Date.now()-c.at)/1000))}s ago. The plan is a suggestion: check it against the screen.`}</p>`;
 }
 // ---- one-click updates (from the GitHub Releases page) ----
 const UPD = {info:null, busy:false, msg:""};
@@ -535,11 +573,11 @@ function renderOverlayBar(){
   const U = S.ui;
   bar.innerHTML = `<div class="ovl-row"><span class="livedot${live?" on":""}" aria-hidden="true"></span><b>${esc(CLASSES[S.cls].label)}</b><span>${R.hp}/${R.maxhp} HP</span><span>${R.gold} Gold</span>${R.floor?`<span>Floor ${R.floor}</span>`:""}
     <span class="ovl-acts">${P.sample?`<button class="mini primary" type="button" data-capture title="Or press Ctrl+Shift+X in the game">Read screen</button>`:""}<button class="mini" type="button" data-ovlset aria-expanded="${!!EXL.setOpen}" title="Overlay settings">⚙</button></span></div>
-    <div class="ovl-ct">${P.exe?.engine==="ocr" ? `<label class="muted" title="Windows' text reading can't plan a turn. Switch Screen reading to Claude in ⚙ to use combat tips."><input type="checkbox" disabled> Combat tips <span class="small">(need Claude)</span></label>` : `<label title="Off by default. In fights it reads your screen each turn and suggests what to play (uses Claude Code or your API key each turn)."><input type="checkbox" data-combattips ${S.ui.combatTips?"checked":""}> Combat tips</label>`}</div>
+    <div class="ovl-ct">${P.exe?.engine==="ocr" && !GL.ok ? `<label class="muted" title="Windows' text reading can't plan a turn. Switch Screen reading to Claude in ⚙ to use combat tips."><input type="checkbox" disabled> Combat tips <span class="small">(need Claude)</span></label>` : `<label title="Off by default. In fights it reads your screen each turn and suggests what to play (uses Claude Code or your API key each turn)."><input type="checkbox" data-combattips ${S.ui.combatTips?"checked":""}> Combat tips</label>`}</div>
     ${UPD.msg ? `<div class="ovl-stat" role="status">${esc(UPD.msg)}</div>` : UPD.info?.newer && S.ui.updSkip!==UPD.info.latest ? `<div class="ovl-stat">v${esc(UPD.info.latest)} is out. <button class="mini primary" type="button" data-updrun>Update</button> <button class="mini" type="button" data-updskip>Not now</button></div>` : ""}
     ${EXL.enc?`<div class="ovl-where">Fighting <b>${esc(ENC_NAME(EXL.enc))}</b></div>`:""}
     ${EXL.got && Date.now()-EXL.got.at < 5000 ? `<div class="ovl-got" role="status">${EXL.got.parts.map(p=>`<div><b>Got ${esc(p.n)}</b>${p.lab?` <span class="muted">(${esc(p.lab.toLowerCase())} for your deck)</span>`:""}${p.text?`<div class="small muted">${esc(p.text)}</div>`:""}</div>`).join("")}</div>` : ""}
-    ${SHOT.msg?`<div class="ovl-stat${SHOT.err?" neg":""}" role="status">${esc(SHOT.msg)}${SHOT.busy?` <button class="mini" type="button" data-shotcancel>Stop</button>`:""}</div>`:""}
+    ${SHOT.msg?`<div class="ovl-stat${SHOT.err?" neg":""}" role="status">${esc(SHOT.msg)}${SHOT.busy?` <button class="mini" type="button" data-shotcancel>Stop</button>`:EXL.lastRead && Date.now()-EXL.lastRead.at < 300000 ? ` <button class="mini" type="button" data-savecap title="Saves this capture and what the advisor read from it in the captures folder next to the app, so a wrong read can be checked">Save this read</button>`:""}</div>`:""}
     ${EXL.setOpen?`<div class="ovl-set">
       <label><input type="checkbox" data-ovlcompact ${U.ovlCompact?"checked":""}> Compact</label>
       <label><input type="checkbox" data-ovlwhy ${U.why?"checked":""}> Reasons</label>
@@ -571,6 +609,7 @@ function applyOvlLook(){
 }
 async function renderStatus(){
   const list = $("statusList"); if (!list) return;
+  const lm = await exeApi("/api/gamelink/mod").catch(()=>null);
   let d; try { d = await exeApi("/api/diag"); } catch(e){ list.innerHTML = `<li class="bad"><span></span><b>Advisor</b><span>${esc(e.message)}</span></li>`; return; }
   const ago = s => s<60 ? `${s}s ago` : s<3600 ? `${Math.round(s/60)} min ago` : `${Math.round(s/3600)} h ago`;
   const row = (cls, label, txt) => `<li class="${cls}"><span></span><b>${esc(label)}</b><span>${txt}</span></li>`;
@@ -579,12 +618,28 @@ async function renderStatus(){
     d.saveFound ? row("ok", "Save", `Changed ${ago(d.saveAgoSec)} <code>${esc(d.savePath)}</code>`) : row("warn", "Save", `No run in progress. Looking in <code>${esc(d.saveRoot)}</code>`),
     d.logFound ? row("ok", "Game log", `Changed ${ago(d.logAgoSec)}${d.pendingEvents?`, ${d.pendingEvents} update${d.pendingEvents>1?"s":""} since the last save`:""} <code>${esc(d.logPath)}</code>`) : row("warn", "Game log", `Not found, so rewards show up a room later. <code>${esc(d.logPath)}</code>`),
     row(d.fight||d.room ? "ok" : "warn", "Right now", d.fight ? `Fighting ${esc(ENC_NAME(d.fight))}` : d.room ? `In ${esc(ROOM_NAME[d.room]||d.room)}` : "Nothing yet (start the game)"),
-    row(GL.ok ? "ok" : "warn", "Game link", GL.ok ? `Connected (${esc(GL.mode||"")}): the advisor reads the game's exact state, no screen reading needed.` : `Not installed. For exact readings, install the free STS2 MCP mod: download it from <a href="https://github.com/Gennadiyev/STS2MCP/releases/latest" target="_blank" rel="noopener">its Releases page</a>, put <code>STS2_MCP.dll</code> and <code>STS2_MCP.json</code> in the game's mods folder, start the game and choose Play Modded. <button class="mini" type="button" data-modsfolder>Open the mods folder</button>`),
+    row(GL.ok ? "ok" : "warn", "Game link", linkRowHTML(lm)),
     row(d.engine ? "ok" : "warn", "Screen reading", d.engine==="claude-code" ? `Claude Code <code>${esc(d.claudePath)}</code>` : d.engine==="api" ? "Your API key" : "Off. Set it up under Screenshots."),
     row(d.iconsCached || /^\d/.test(d.gameIcons||"") ? "ok" : "warn", "Icons", `${/^\d/.test(d.gameIcons||"") ? d.gameIcons : d.gameIcons==="working" ? "Reading the game's icons…" : d.gameIcons ? `Game icons ${d.gameIcons}` : "Game icons not read yet"}; ${d.iconsCached} downloaded${ICONS.test?.relic ? `; self-test: ${ICONS.test.relic.alike + (ICONS.test.potion?.alike||0)} look-alike pairs, double-checked when matching` : ""}${GAME_TEXT.loaded?`; ${GAME_TEXT.added} relics and potions added from the game's text`:""}${typeof iconLearnedCount==="function"&&iconLearnedCount()?`, ${iconLearnedCount()} learned from you <button class="mini" type="button" id="forgetIcons">Forget learned</button>`:""}`),
     row(d.os!=="windows" ? "warn" : d.overlayBrowser ? "ok" : "bad", "Overlay", d.os!=="windows" ? "Stays on top only on Windows" : d.overlayBrowser ? `${d.overlayOpen?"Open":"Closed"} · ${esc(d.overlayBrowser.split(/[\\/]/).slice(-1)[0])}` : "Needs Edge or Chrome"),
   ].join("");
 }
+// Spire Advisor Link: our own read-only mod for exact game state.
+function linkRowHTML(lm){
+  const by = GL.ok ? ` Connected (${esc(GL.mode||"")}): exact game state, no screen reading needed.` : "";
+  if (!lm || lm.error) return (GL.ok ? by : "Not connected.") + (lm?.error ? ` ${esc(lm.error)}` : "");
+  const what = `<details class="small"><summary>What it is</summary>Spire Advisor Link is a small <b>read-only</b> mod made for this advisor: it tells the advisor what's on screen (your hand, enemies and intents, rewards, shops, the map) and can't play or click anything. It doesn't affect gameplay, so co-op partners don't need it. <b>Saves:</b> the first time the game starts with a mod, it copies your saves and keeps modded progress separate; if you later remove the mod, the game goes back to your saves from before. The first launch asks "Load Mods?": choose Load Mods and restart the game.</details>`;
+  if (!lm.installed) return `Not installed.${by} <button class="mini primary" type="button" data-linkinstall>Install Spire Advisor Link</button>${what}`;
+  const state = GL.ok && /Spire Advisor Link/.test(lm.hello||"") ? "Installed and connected." : GL.ok ? "Installed; connected through STS2MCP for now." : "Installed. Start (or restart) the game and choose Load Mods.";
+  return `${state}${lm.current===false ? ` <button class="mini primary" type="button" data-linkinstall>Update it</button>` : ""} <button class="mini" type="button" data-linkremove>Remove</button>${what}`;
+}
+document.addEventListener("click", e=>{ const b = e.target.closest("[data-linkinstall],[data-linkremove]"); if (!b) return;
+  const rm = b.hasAttribute("data-linkremove");
+  if (rm && !confirmLinkRemove) { confirmLinkRemove = true; b.textContent = "Remove? Your game goes back to unmodded saves"; setTimeout(()=>{ confirmLinkRemove = false; }, 6000); return; }
+  confirmLinkRemove = false; b.disabled = true;
+  exeApi(rm ? "/api/gamelink/remove" : "/api/gamelink/install", {}).then(()=>{ toast(rm ? "Spire Advisor Link removed. Restart the game." : "Installed. Restart the game and choose Load Mods."); renderStatus(); })
+    .catch(err=>{ b.disabled = false; toast(err.message); }); });
+let confirmLinkRemove = false;
 document.addEventListener("click", e=>{ const b = e.target.closest("[data-modsfolder]"); if (!b) return;
   exeApi("/api/gamelink/folder", {}).then(j=>toast("Opened " + j.path)).catch(err=>toast(err.message)); });
 function renderExe(){
@@ -728,6 +783,21 @@ function noteGot(names){
     return {n, text: x.text, lab: x.relic ? null : lab, relic: !!x.relic}; });
   EXL.got = {at: Date.now(), parts};
   if (OVERLAY && typeof renderOverlayBar==="function"){ renderOverlayBar(); clearTimeout(EXL.gotT); EXL.gotT = setTimeout(renderOverlayBar, 5100); }
+}
+// A card described instead of named ("orange-bordered 3-cost Skill: Apply 9 Poison to ALL enemies"):
+// find the card whose cost, type and text fit the description best, if one clearly wins.
+function cardFromText(desc){
+  const d = desc.toLowerCase(), words = new Set(d.match(/[a-z]{3,}|\d+/g)||[]);
+  const cost = (d.match(/(\d)[- ]cost/)||[])[1], type = (d.match(/\b(attack|skill|power)\b/)||[])[1];
+  let best = null, second = 0;
+  for (const c of [...(CARDS[S.cls]||[]), ...COLORLESS]){
+    const t = c.text.toLowerCase(), tw = t.match(/[a-z]{3,}|\d+/g)||[]; if (!tw.length) continue;
+    let sc = tw.filter(w=>words.has(w)).length / tw.length * 10;
+    if (cost && String(c.cost).split("/")[0]===cost) sc += 2;
+    if (type && c.type.toLowerCase()===type) sc += 2;
+    if (!best || sc > best.sc){ second = best?.sc||0; best = {c, sc}; } else if (sc > second) second = sc;
+  }
+  return best && best.sc >= 9 && best.sc - second >= 2.5 ? best.c : null;
 }
 // You took one of the Ancient's relics (seen in the save or the game log): that choice is over.
 function ancientTaken(R){
@@ -982,13 +1052,29 @@ function planShop(a){
   const vals = all.map(i=>{ const sv = shopItemValue(i,a); return {...i, ...sv, gross: sv.v, v: sv.v - i.price*goldVal}; });
   // 0/1 knapsack over Gold: best total value you can afford, cheapest on ties
   const G = Math.max(0, Math.min(9999, Math.floor(R.gold||0)));
-  const pos = vals.filter(v=>v.v>0 && v.price<=G);
-  const dp = new Float64Array(G+1).fill(-Infinity); dp[0] = 0;
-  const keep = pos.map(()=>new Uint8Array(G+1));
-  pos.forEach((it,i)=>{ for (let c=G; c>=it.price; c--){ const v = dp[c-it.price] + it.v; if (v > dp[c] + 1e-9){ dp[c] = v; keep[i][c] = 1; } } });
-  let bc = 0; for (let c=1; c<=G; c++) if (dp[c] > dp[bc] + 1e-9) bc = c;
-  const set = []; for (let i=pos.length-1, c=bc; i>=0; i--) if (keep[i][c]){ set.unshift(pos[i]); c -= pos[i].price; }
-  let best = {v: dp[bc]>0 ? dp[bc] : 0, set: dp[bc]>0 ? set : [], cost: dp[bc]>0 ? bc : 0};
+  const solve = (list, G) => {
+    const pos = list.filter(v=>v.v>0 && v.price<=G);
+    const dp = new Float64Array(G+1).fill(-Infinity); dp[0] = 0;
+    const keep = pos.map(()=>new Uint8Array(G+1));
+    pos.forEach((it,i)=>{ for (let c=G; c>=it.price; c--){ const v = dp[c-it.price] + it.v; if (v > dp[c] + 1e-9){ dp[c] = v; keep[i][c] = 1; } } });
+    let bc = 0; for (let c=1; c<=G; c++) if (dp[c] > dp[bc] + 1e-9) bc = c;
+    const set = []; for (let i=pos.length-1, c=bc; i>=0; i--) if (keep[i][c]){ set.unshift(pos[i]); c -= pos[i].price; }
+    return {v: dp[bc]>0 ? dp[bc] : 0, set: dp[bc]>0 ? set : [], cost: dp[bc]>0 ? bc : 0};
+  };
+  // never more potions than free slots: drop the weakest potion and plan again until it fits
+  const freeSlots = Math.max(0, (R.potionSlots||3) - (R.potions||0));
+  const solveSlots = (list, G) => { let l = list, r = solve(l, G);
+    for (let n=0; n<6 && r.set.filter(x=>BY[x.id]?.potion).length > freeSlots; n++){
+      const worst = r.set.filter(x=>BY[x.id]?.potion).sort((a,b)=>a.v-b.v)[0]; l = l.filter(x=>x!==worst); r = solve(l, G); }
+    return r; };
+  let best = solveSlots(vals, G);
+  // Membership Card: buy it FIRST and everything after it is half price. Plan the rest at those prices.
+  const mc = vals.find(v=>v.id==="R:Membership Card");
+  if (mc && mc.price<=G && !hasRelic("Membership Card")){
+    const rest = vals.filter(v=>v!==mc).map(v=>{ const price = Math.ceil(v.price/2); return {...v, price, full: v.price, v: v.gross - price*goldVal}; });
+    const after = solveSlots(rest, G - mc.price), withMc = {v: mc.gross - mc.price*goldVal + after.v, set: [{...mc, label: "Membership Card (buy it first)"}, ...after.set], cost: mc.price + after.cost, member: true};
+    if (withMc.v > best.v) best = withMc;
+  }
   let maw = null;
   if (hasRelic("Maw Bank") && R.mawActive!==false){
     const left = Math.max(0, 51 - (R.floor||0)), gold = Math.round(12*left*(S.asc>=3?0.75:1));
@@ -1130,7 +1216,7 @@ function renderShell(){
   $("refNav").hidden = !isRef;
   const html = document.documentElement;
   html.classList.toggle("reasons", !!S.ui.why);
-  { const cb = $("combatTipsMain"); if (cb){ const off = P.exe?.engine==="ocr"; cb.disabled = off; cb.closest("label").title = off ? "Combat tips need Claude: switch Screen reading to Claude" : ""; } }
+  { const cb = $("combatTipsMain"); if (cb){ const off = P.exe?.engine==="ocr" && !GL.ok; cb.disabled = off; cb.closest("label").title = off ? "Combat tips need Claude: switch Screen reading to Claude" : ""; } }
   { const slot = $("engineSlot"); if (slot){ const h = engineSelectHTML("engineMain"); if (slot.dataset.h !== h){ slot.dataset.h = h; slot.innerHTML = h; } slot.hidden = !h; } }
   document.querySelectorAll("[data-why]").forEach(b=>{ b.setAttribute("aria-pressed", !!S.ui.why); b.textContent = S.ui.why ? "Hide reasons" : "Show reasons"; });
   const M = run().map, inShop = !!(M && M.inRoom && typeof roomTypeNow==="function" && roomTypeNow(M, run())==="$");
@@ -1486,7 +1572,7 @@ function renderShop(a){
   const needP = unpriced.length ? `<p class="small warn">Type the price for ${unpriced.slice(0,4).map(esc).join(", ")}${unpriced.length>4?" and more":""} to include ${unpriced.length>1?"them":"it"}.</p>` : "";
   if (!R.shop.items.length && !unk.length && !(R.shop.removal>0)) $("sPlan").innerHTML = `<p class="verdict-line">Add what the shop is selling.</p><p class="muted">${P.sample?"Paste or drop a screenshot of the shop, or search":"Search"} for each item on the left.</p>`;
   else if (!best.set.length) $("sPlan").innerHTML = `<p class="verdict-line">${maw?.skipped?"Don't buy anything here.":`Save your Gold. Nothing here is worth it${R.shop.items.length?" for your deck":""}.`}</p>${mawNote}${needN}${needP}${ahead?`<p class="muted">${esc(ahead)}</p>`:""}`;
-  else $("sPlan").innerHTML = `<p class="verdict-line">Buy ${best.set.map(s=>`<b>${esc(s.label)}</b>`).join(", ")} for ${best.cost} Gold.</p><p class="muted">You'll have ${R.gold-best.cost} Gold left.${ahead?" "+esc(ahead):""}</p>${mawNote}${needN}${needP}<button class="btn primary" type="button" id="buyPlan">I bought these</button>`;
+  else $("sPlan").innerHTML = `<p class="verdict-line">Buy ${best.set.map(s=>`<b>${esc(s.label)}</b>`).join(", ")} for ${best.cost} Gold.</p>${best.member?`<p class="small">Buy the Membership Card first: everything after it is half price (the total above already counts that).</p>`:""}<p class="muted">You'll have ${R.gold-best.cost} Gold left.${ahead?" "+esc(ahead):""}</p>${mawNote}${needN}${needP}<button class="btn primary" type="button" id="buyPlan">I bought these</button>`;
   lastPlan = best;
 }
 function renderHistory(){
@@ -1999,6 +2085,7 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
     else if ((EXL.shopTries||0) < 3){ EXL.shopTries = (EXL.shopTries||0) + 1; shotStatus("Waiting for the Merchant's wares…"); setTimeout(()=>{ if (EXL.shopAuto && EXL.room==="Merchant") exeCapture(); }, 4000); return; }
     else EXL.shopAuto = false;
   }
+  if (res && EXE) EXL.lastRead = {at: Date.now(), screen: res.screen, items: res.items, gold: res.gold, hp: res.hp, event: res.event, why: EXL.readWhy||"", engine: P.exe?.engine||""};
   if (res){ shotStatus(""); applyShot(res); return; }
   const c = lastErr?.code;
   shotStatus(c==="cancelled" ? "Stopped." : c==="rate_limited" ? (EXE && lastErr?.message ? lastErr.message : "Too many requests right now. Try again in a minute.")
@@ -2046,8 +2133,9 @@ async function shrinkImage(blob){
 function applyShot(res){
   const status = $("shotStatus"), R = run();
   const kindOf = k => ["card","relic","potion"].includes(k) ? k : null;
-  const raw = (res?.items||[]).map(it=>{ const kind = kindOf(it.kind), x = matchName(it.name, kind);
-    return {name:String(it.name||"").trim().replace(/\+$/,""), kind: kind || (x?.relic?"relic":x?.potion?"potion":x?"card":null), x, sure: it.sure!==false || kind==="card" || !kind, icon:String(it.icon||"").slice(0,60), price:it.price, upg: !!it.upgraded || /\+\s*$/.test(it.name||""), thumb: it.iconThumb, desc: it.iconDesc, guesses: it.iconGuesses}; });
+  const raw = (res?.items||[]).map(it=>{ const kind = kindOf(it.kind); let x = matchName(it.name, kind);
+    if (!x && (kind==="card" || !kind) && it.icon) x = cardFromText(String(it.icon)) || null; // "3-cost Skill: Apply 9 Poison to ALL enemies" -> Outbreak
+    return {name:String(it.name||"").trim().replace(/\+$/,""), kind: kind || (x?.relic?"relic":x?.potion?"potion":x?"card":null), x, sure: it.sure!==false || kind==="card" || !kind, icon:String(it.icon||"").slice(0,90), price:it.price, upg: !!it.upgraded || /\+\s*$/.test(it.name||""), thumb: it.iconThumb, desc: it.iconDesc, guesses: it.iconGuesses}; });
   const found = raw.filter(i=>i.x && i.sure), missed = raw.filter(i=>!i.x && i.name).map(i=>i.name);
   if (typeof res?.gold==="number") R.gold = Math.max(0, Math.round(res.gold));
   if (Array.isArray(res?.hp) && res.hp[1]>0 && res.hp[0]>=0 && res.hp[0]<=res.hp[1] && res.hp[1]<999){ R.hp = Math.round(res.hp[0]); R.maxhp = Math.round(res.hp[1]); }
@@ -2191,12 +2279,7 @@ document.addEventListener("click", e=>{
   if (d.sdel!=null){ R.shop.items.splice(+d.sdel,1); render(); return; }
   if (d.supg!=null){ const it = R.shop.items[+d.supg]; if (it){ it.upg = !it.upg || undefined; render(); } return; }
   if (d.sguess!=null){ const u = R.shop.unknown?.[+d.sguess], id = d.gid || u?.guess; if (u && id && typeof learnIcon==="function") learnIcon(id, u.desc); if (u && id){ R.shop.items.push({id, price:u.price, upg:(u.kind==="card"&&u.upg)||undefined}); R.shop.unknown.splice(+d.sguess,1); render(); } return; }
-  if (d.sbuy!=null){ const it = R.shop.items[+d.sbuy], x = it && BY[it.id]; if (!x) return; snap();
-    if (x.relic){ if (!R.relics.includes(x.id)) R.relics.push(x.id); if (typeof startPend==="function") startPend(x.name); }
-    else if (x.potion) R.potions = Math.min(R.potionSlots||5, R.potions+1);
-    else { R.deck[x.id] = (R.deck[x.id]||0)+1; if (it.upg || (hasRelic("Toxic Egg") && x.type==="Skill")) R.upg[x.id] = Math.min(R.deck[x.id], (R.upg[x.id]||0)+1); }
-    R.gold = Math.max(0, R.gold - (it.price||0)); R.shop.items.splice(+d.sbuy,1); if (hasRelic("Maw Bank")) R.mawActive = false; (R.shop.bought ||= []).push(x.id);
-    logPick(`Bought ${x.name}${it.upg?"+":""}${it.price?` (${it.price} Gold)`:""}`); toast(`Bought ${x.name}`, true); render(); return; }
+  if (d.sbuy!=null){ snap(); shopBuy(+d.sbuy); return; }
   if (d.srem!=null){ const k = $("sRemPick")?.value; if (!k) return; snap();
     const nm = typeof deckKeys==="function" ? (deckKeys().find(x=>x.key===k)?.name || k) : k;
     applyRemoval(k); R.gold = Math.max(0, R.gold - R.shop.removal); if (hasRelic("Maw Bank")) R.mawActive = false; logPick(`Removed ${nm} at the shop (${R.shop.removal} Gold)`); R.shop.removal = 0;
@@ -2238,6 +2321,7 @@ document.addEventListener("click", e=>{
   if (d.ovlset!=null){ EXL.setOpen = !EXL.setOpen; renderOverlayBar(); return; }
   if (d.ovlzoom){ S.ui.ovlZoom = Math.max(0.8, Math.min(1.4, Math.round(((S.ui.ovlZoom||1) + 0.1*+d.ovlzoom)*10)/10)); save(); renderOverlayBar(); return; }
   if (d.shotcancel!=null){ SHOT.ctl?.abort(); return; }
+  if (d.savecap!=null){ exeApi("/api/savecapture", {result: EXL.lastRead||null, overlay: OVERLAY, version: APP_VERSION}).then(j=>toast("Saved: " + j.path.split(/[\\/]/).slice(-2).join("\\"))).catch(err=>toast(err.message)); return; }
   if (d.result){ finishRun(d.result); return; }
   if (d.endskip!=null){ R.ended = false; render(); return; }
 });

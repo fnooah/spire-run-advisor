@@ -105,5 +105,34 @@ func captureScreen() (image.Image, error) {
 	for i := 0; i < len(buf); i += 4 { // BGRA -> RGBA
 		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = buf[i+2], buf[i+1], buf[i], 255
 	}
+	maskOverlay(img, x, y)
 	return img, nil
+}
+
+// The overlay sits on top of the game, so it's in every capture: its own text ("518 Gold",
+// "32/102 HP", card names in its advice) would be read as if it were the game. Paint it out.
+func maskOverlay(img *image.RGBA, ox, oy int32) {
+	ovMu.Lock()
+	h := ovHwnd
+	ovMu.Unlock()
+	if !alive(h) {
+		h = findOverlayWindow()
+	}
+	if h == 0 {
+		return
+	}
+	if ic, _, _ := procIsIconic.Call(h); ic != 0 {
+		return
+	}
+	var rc rect
+	if r, _, _ := procGetWindowRect.Call(h, uintptr(unsafe.Pointer(&rc))); r == 0 {
+		return
+	}
+	area := image.Rect(int(rc.L-ox), int(rc.T-oy), int(rc.R-ox), int(rc.B-oy)).Intersect(img.Bounds())
+	for y := area.Min.Y; y < area.Max.Y; y++ {
+		row := img.Pix[img.PixOffset(area.Min.X, y):img.PixOffset(area.Max.X, y)]
+		for i := 0; i < len(row); i += 4 {
+			row[i], row[i+1], row[i+2] = 12, 12, 14
+		}
+	}
 }

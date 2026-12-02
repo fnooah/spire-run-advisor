@@ -2,6 +2,15 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.29
+- **Spire Advisor Link, our own read-only game mod.** Install it from More → Status. It tells the advisor exactly what's on screen (hand, energy, enemies and intents, rewards, shops, map) so nothing has to be read from the screen. It can't play or click anything, answers only this PC, and doesn't affect gameplay (co-op partners don't need it). Built from STS2MCP's state code (MIT) with every action removed. Note: the game keeps modded saves separate from your normal saves.
+- **Free turn planner:** with the game link and Windows reading, combat tips work without Claude (take kills, Block only what's coming, then damage), updating after every card you play.
+- **The overlay is no longer read as part of the game:** captures paint it out, so its own text can't be mistaken for prices, Gold or card names.
+- **Membership Card first:** when it's worth buying, the plan buys it first and prices everything else at half.
+- **Shop fixes:** never more potions than free slots; relic icons are matched against the relics the save says the shop has; a card Claude only describes is matched by its text; purchases are picked up from your Gold dropping, without pressing Bought.
+- **Card-reward reads retry properly** (a timing bug stopped the retry), and Windows reading tolerates small misreads of "Choose a Card".
+- **Save this read:** a button after each read keeps the capture and what the advisor read, in a captures folder, to check a wrong read.
+
 ## v1.28
 - **Card rewards read reliably:** automatic reads wait for the screen to stay still a little longer, and if a card-reward read finds no cards (it caught the rewards list or a fade), the advisor looks again up to twice.
 - **Leaving a room clears it:** picking your next room on the map ends leftover card rewards (logged as skipped), chest advice, shop items, event panels and rest sites.

@@ -51,7 +51,7 @@ OCR.interpret = o => {
     res.screen = "card_select"; res.select = {title: lines.find(l=>/choose/i.test(l.text))?.text || "", purpose, enchant:null, cards: hits(I.cards, I.anyCard).map(h=>({name:h.x.name, upgraded:h.plus}))};
     return res; }
   const cards = hits(I.cards, I.anyCard);
-  if (/choose a card/.test(low) || (cards.length>=2 && cards.length<=4 && /\bskip\b/.test(low) && nums.length<3)){
+  if (/choose\W{0,3}(a\W{0,2})?card/.test(low) || (cards.length>=2 && cards.length<=4 && /\bskip\b/.test(low) && nums.length<3)){
     res.screen = "card_reward"; res.items = cards.slice(0,5).map(h=>({name:h.x.name, kind:"card", upgraded:h.plus, sure:true})); return res; }
   // a shop: prices under the goods, and the card removal service
   if (/removal|merchant/.test(low) || (nums.length>=5 && cards.length>=2)){

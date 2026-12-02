@@ -1,8 +1,8 @@
 package main
 
 // Game link: reads the exact game state from a game mod instead of the screen.
-// It works with the STS2 MCP mod (github.com/Gennadiyev/STS2MCP, MIT), which serves the live
-// state on localhost:15526. The advisor only ever reads (GET); it never sends game actions.
+// It works with our read-only Spire Advisor Link mod (localhost:15527, see linkmod.go) and with
+// STS2MCP (github.com/Gennadiyev/STS2MCP, MIT, localhost:15526). The advisor only ever reads (GET).
 
 import (
 	"bytes"
@@ -27,11 +27,17 @@ var gl = struct {
 	gameDir string
 }{}
 
+// Our own read-only Spire Advisor Link (port 15527) first, then STS2MCP (15526).
+var glBases = []string{"http://127.0.0.1:15527", "http://127.0.0.1:15526"}
+var glBaseIdx int
+
 func gameLinkBase() string {
 	if u := os.Getenv("ADVISOR_GAMELINK"); u != "" {
 		return strings.TrimRight(u, "/")
 	}
-	return "http://127.0.0.1:15526"
+	gl.Lock()
+	defer gl.Unlock()
+	return glBases[glBaseIdx%len(glBases)]
 }
 
 func startGameLink() {
@@ -71,6 +77,10 @@ func gameLinkPoll(c *http.Client) time.Duration {
 	}
 	gl.Lock()
 	defer gl.Unlock()
+	if err != nil { // nothing on this port: try the other mod's next time
+		glBaseIdx++
+		gl.hello = ""
+	}
 	if err != nil || code != 200 {
 		changed := gl.ok
 		gl.ok, gl.data = false, nil

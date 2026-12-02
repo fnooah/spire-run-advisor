@@ -523,6 +523,7 @@ func main() {
 	mux.HandleFunc("/api/live", api("GET", handleLive))
 	mux.HandleFunc("/api/capture", api("POST", handleCapture))
 	mux.HandleFunc("/api/peek", api("GET", handlePeek))
+	mux.HandleFunc("/api/savecapture", api("POST", handleSaveCapture))
 	mux.HandleFunc("/api/capturetest", api("POST", handleCaptureTest))
 	mux.HandleFunc("/api/diag", api("GET", handleDiag))
 	mux.HandleFunc("/api/icon", api("GET", handleIcon))
@@ -543,6 +544,9 @@ func main() {
 	mux.HandleFunc("/api/relay", api("POST", handleRelay))
 	mux.HandleFunc("/api/ocr", api("POST", handleOCR))
 	mux.HandleFunc("/api/gamelink/folder", api("POST", handleModsFolder))
+	mux.HandleFunc("/api/gamelink/mod", api("GET", handleLinkStatus))
+	mux.HandleFunc("/api/gamelink/install", api("POST", handleLinkInstall))
+	mux.HandleFunc("/api/gamelink/remove", api("POST", handleLinkRemove))
 	mux.HandleFunc("/api/handoff", api("POST", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true})
 		go func() { // a newer copy is taking over

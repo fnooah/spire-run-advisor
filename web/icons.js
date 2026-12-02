@@ -71,7 +71,13 @@ function iconPool(kind, ctx={}){
   if (kind==="potion") return POTIONS.filter(mine);
   if (ctx.fake) return RELICS.filter(isFake);
   if (scr==="ancient") return RELICS.filter(r=>r.pool==="ancient");
-  if (scr==="shop") return RELICS.filter(r=>mine(r) && !["Starter","Event","Ancient"].includes(r.rarity));
+  if (scr==="shop"){
+    // the save knows the next relics of each rarity: a shop's relics come from those
+    const h = run().relicHint, own = new Set(run().relics);
+    const hinted = h ? [...new Set([...(h.shop||[]), ...["common","uncommon","rare"].flatMap(r=>h[r]||[])])].map(id=>BY[id]).filter(x=>x && !own.has(x.id)) : [];
+    if (hinted.length >= 3) return hinted;
+    return RELICS.filter(r=>mine(r) && !["Starter","Event","Ancient"].includes(r.rarity));
+  }
   if (scr==="treasure" || scr==="relic_choice") return RELICS.filter(r=>mine(r) && !["Starter","Event","Ancient","Shop"].includes(r.rarity));
   return RELICS.filter(r=>(mine(r) || r.pool==="ancient") && !isFake(r)); // events and anything else
 }
@@ -111,7 +117,9 @@ async function matchIcon(bmp, box, kind, ctx){
   if (!rank.length) return {rank, sure:false, thumb:w.thumb, desc:null};
   // icons the self-test found look alike need a clearer win before it's "sure"
   const alike = rank[1] && ICONS.alike.get(rank[0].id)?.has(rank[1].id);
-  const sure = rank[0].d < 19 && (!rank[1] || rank[1].d - rank[0].d > (alike ? 9 : 5));
+  // a short list of candidates (a shop's likely relics) can accept a slightly looser match
+  const small = pool.length <= 12, limit = small ? 23 : 19;
+  const sure = rank[0].d < limit && (!rank[1] || rank[1].d - rank[0].d > (alike ? 9 : small ? 4 : 5));
   const top = bestWin.get(rank[0].id);
   return {rank, sure, thumb: w.thumb, desc: top ? b64FromBytes(top) : null, winsAll: w.wins};
 }

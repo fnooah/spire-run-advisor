@@ -10,8 +10,10 @@ import (
 	"image"
 	"image/jpeg"
 	_ "image/png"
+	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strconv"
 	"time"
 )
@@ -109,15 +111,7 @@ func takeShot() (int64, error) { return shoot(grab) }
 // The same, once the screen has stopped moving (automatic reads: turns, rewards, chests, Neow).
 // why: "reward", "treasure", "shop", "neow" or "turn", so the page can look again if it came too early.
 func takeSettledShot(why string) (int64, error) {
-	id, err := shoot(func() (image.Image, error) { return grabSettled(5 * time.Second) })
-	if err == nil {
-		lv.Lock()
-		if lv.shotID == id {
-			lv.shotWhy = why
-		}
-		lv.Unlock()
-	}
-	return id, err
+	return shootWhy(func() (image.Image, error) { return grabSettled(5 * time.Second) }, why)
 }
 
 // GET /api/peek: a quick look at the screen for the page's own checks (is a new relic in the top
@@ -138,7 +132,10 @@ func handlePeek(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(buf.Bytes())
 }
 
-func shoot(get func() (image.Image, error)) (int64, error) {
+func shoot(get func() (image.Image, error)) (int64, error) { return shootWhy(get, "") }
+
+// The reason is set together with the new capture, so the page never sees one without the other.
+func shootWhy(get func() (image.Image, error), why string) (int64, error) {
 	img, err := get()
 	if err == nil && looksBlank(img) {
 		err = errors.New("the capture came out black (the game may be in exclusive fullscreen). Switch the game to Borderless or Windowed, or use Win+Shift+S and paste")
@@ -155,7 +152,7 @@ func shoot(get func() (image.Image, error)) (int64, error) {
 		return 0, err
 	}
 	lv.shotID++
-	lv.shotWhy = ""
+	lv.shotWhy = why
 	lv.shot = buf.Bytes()
 	lv.shotErr = ""
 	lvBump()
@@ -191,4 +188,34 @@ func handleShot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(lv.shot)
+}
+
+// POST /api/savecapture {"result": ...}: keeps the last capture and what the advisor made of it in
+// a "captures" folder next to the app, so a read that went wrong can be looked at later.
+func handleSaveCapture(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+	lv.Lock()
+	shot, id := lv.shot, lv.shotID
+	lv.Unlock()
+	if shot == nil {
+		fail(w, 404, "gone", "No capture to save yet")
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		fail(w, 500, "upstream_error", err.Error())
+		return
+	}
+	dir := filepath.Join(filepath.Dir(exe), "captures")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		fail(w, 500, "upstream_error", "Couldn't make the captures folder: "+err.Error())
+		return
+	}
+	name := time.Now().Format("2006-01-02_15-04-05") + "_" + strconv.FormatInt(id, 10)
+	if err := os.WriteFile(filepath.Join(dir, name+".jpg"), shot, 0o644); err != nil {
+		fail(w, 500, "upstream_error", err.Error())
+		return
+	}
+	_ = os.WriteFile(filepath.Join(dir, name+".json"), body, 0o644)
+	writeJSON(w, 200, map[string]any{"path": filepath.Join(dir, name+".jpg")})
 }

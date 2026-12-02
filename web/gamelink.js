@@ -64,11 +64,60 @@ function applyGameLink(g){
   }
   // combat tips from the exact fight state (no screenshot needed)
   if (/^(monster|elite|boss)$/.test(t) && S.ui.combatTips && g.battle?.turn==="player" && g.battle.is_play_phase){
-    const tk = `${g.run?.floor}:${g.battle.round}`; if (tk!==GL.turnKey){ GL.turnKey = tk; glCombatPlan(g); } }
+    const free = !P.sample || P.sample.ocr; // the free planner is instant: re-plan after every card played
+    const tk = `${g.run?.floor}:${g.battle.round}` + (free ? `:${g.player?.energy}:${(g.player?.hand||[]).map(c=>c.id).join(",")}:${(g.battle.enemies||[]).map(e=>e.hp).join(",")}` : "");
+    if (tk!==GL.turnKey){ GL.turnKey = tk; glCombatPlan(g); } }
   return changed;
 }
+// The free turn planner: with the game link's exact numbers it plans a turn on this PC, no Claude.
+// Simple rules: take a kill if one's there, Block only what's coming, then the most damage per
+// energy (Powers and free draw first when it's safe). Claude still plans the tricky turns when it's on.
+function glLocalPlan(g){
+  const p = g.player||{}, b = g.battle||{};
+  const enemies = (b.enemies||[]).filter(e=>e.hp>0);
+  if (!enemies.length || !(p.hand||[]).length) return null;
+  const weak = n => (p.status||[]).some(x=>/weak/i.test(x.name)) ? Math.floor(n*0.75) : n;
+  const atkOf = e => { let n = 0; for (const i of e.intents||[]){ if (!/attack/i.test(i.type||"")) continue;
+    const l = String(i.label||""), m = l.match(/(\d+)\s*[x×]\s*(\d+)/); n += m ? (+m[1])*(+m[2]) : (+(l.match(/\d+/)||[0])[0]); } return n; };
+  const incoming0 = enemies.reduce((t,e)=>t+atkOf(e), 0);
+  const num = (d, re) => { let t = 0; for (const m of d.matchAll(re)) t += (+m[1]) * (m[2] ? +m[2] : 1); return t; };
+  const cards = (p.hand||[]).filter(c=>c.can_play!==false).map(c=>{
+    const d = String(c.description||""), cost = /^x$/i.test(String(c.cost)) ? (p.energy||0) : (parseInt(c.cost)||0);
+    return {c, cost, dmg: num(d, /deal (\d+) damage(?:\s*(\d+) times)?/gi) || num(d, /(\d+) damage/gi),
+      blk: num(d, /gain (\d+) block/gi), draw: num(d, /draw (\d+)/gi), nrg: num(d, /gain (\d+) energy/gi) || (/\[energy\]|energy/i.test(d) && /gain/i.test(d) ? 1 : 0),
+      all: /all enemies/i.test(d), power: /power/i.test(c.type||""), weakApply: /apply (\d+) weak/i.test(d), target: /enemy/i.test(c.target_type||"")};
+  });
+  let energy = p.energy||0, gained = 0;
+  const plan = [], used = new Set(), foes = enemies.map(e=>({e, hp: e.hp + (e.block||0), atk: atkOf(e)}));
+  const incomingNow = () => foes.filter(f=>f.hp>0).reduce((t,f)=>t+f.atk, 0); // dead enemies don't hit
+  let weakened = 0;
+  const needNow = () => Math.max(0, weak(incomingNow()) - weakened - (p.block||0) - gained);
+  let incoming = incoming0, need = needNow();
+  const target = () => foes.filter(f=>f.hp>0).sort((x,y)=>x.hp-y.hp)[0];
+  const play = (x, on) => { used.add(x); energy -= x.cost; plan.push(`Play ${x.c.name}${x.target && on ? ` on ${on.e.name}` : ""}`);
+    if (x.dmg){ if (x.all) foes.forEach(f=>f.hp -= x.dmg); else if (on) on.hp -= x.dmg; }
+    if (x.blk) gained += x.blk; if (x.weakApply && on && on.atk) weakened += Math.floor(on.atk*0.25);
+    energy += x.nrg; need = needNow(); incoming = incomingNow(); };
+  const left = () => cards.filter(x=>!used.has(x) && x.cost<=energy);
+  // 1. free energy and draw first
+  for (const x of left().filter(x=>x.cost===0 && (x.nrg || x.draw) && !x.dmg)) play(x);
+  // 2. a kill this turn (one attack that finishes an enemy)
+  for (const f of foes.slice().sort((a,b)=>a.hp-b.hp)){ const k = left().filter(x=>x.dmg && x.dmg>=f.hp).sort((a,b)=>a.cost-b.cost)[0]; if (k){ play(k, f); if (k.all) break; } }
+  // 3. Powers early when nothing big is coming
+  if (need <= 6) for (const x of left().filter(x=>x.power).sort((a,b)=>a.cost-b.cost)) if (x.cost<=energy) play(x);
+  // 4. Block only what's coming (Weak on the attacker counts too)
+  const hitter = () => foes.filter(f=>f.hp>0 && f.atk).sort((a,b)=>b.atk-a.atk)[0] || target();
+  while (need > 0){ const x = left().filter(x=>x.blk || (x.weakApply && incoming>=8)).sort((a,b)=>(b.blk||incoming*0.25)/(b.cost||0.5)-(a.blk||incoming*0.25)/(a.cost||0.5))[0]; if (!x) break; play(x, x.weakApply ? hitter() : target()); }
+  // 5. the rest into damage, best damage per energy first
+  for (;;){ const x = left().filter(x=>x.dmg).sort((a,b)=>b.dmg/(b.cost||0.5)-a.dmg/(a.cost||0.5))[0]; if (!x) break; const t = target(); if (!t) break; play(x, t); }
+  // 6. anything else useful left (draw, Powers)
+  for (const x of left().filter(x=>x.draw || x.power || x.blk)) if (x.cost<=energy) play(x);
+  plan.push("End turn");
+  const after = Math.max(0, need);
+  return {plan, why: incoming ? `${incoming} damage coming${incoming0>incoming ? ` (after the kill)` : ""}${after ? `; you'll still take about ${after}` : ", all of it Blocked"}.` : "Nothing is attacking you this turn: all-in on damage and setup.", danger: after>=10 ? `About ${after} damage gets through` : "", at: Date.now(), enc: EXL.enc||"", local: true};
+}
 async function glCombatPlan(g){
-  if (!P.sample || P.sample.ocr){ return; }
+  if (!P.sample || P.sample.ocr){ const lp = glLocalPlan(g); if (lp){ run().combatNow = lp; render(); } return; }
   const p = g.player||{}, b = g.battle||{};
   const st = s => (s||[]).map(x=>`${x.name} ${x.amount}`).join(", ") || "none";
   const lines = [`Slay the Spire 2 fight, round ${b.round}. Plan the player's turn.`,

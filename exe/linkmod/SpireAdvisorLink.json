@@ -1,0 +1,10 @@
+{
+  "id": "SpireAdvisorLink",
+  "name": "Spire Advisor Link",
+  "author": "Spire Run Advisor",
+  "description": "Read-only link for the Spire Run Advisor: shares what's on screen (hand, enemies, rewards, shops, map) with the advisor on this PC. It never plays or clicks anything. State code from STS2MCP (MIT).",
+  "version": "1.0.0",
+  "has_pck": false,
+  "has_dll": true,
+  "affects_gameplay": false
+}

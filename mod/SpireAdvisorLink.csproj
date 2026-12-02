@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <OutputType>Library</OutputType>
+    <Nullable>enable</Nullable>
+    <LangVersion>12.0</LangVersion>
+    <AssemblyName>SpireAdvisorLink</AssemblyName>
+    <RootNamespace>SpireAdvisorLink</RootNamespace>
+    <DisableImplicitFrameworkReferences>true</DisableImplicitFrameworkReferences>
+    <NoStdLib>true</NoStdLib>
+    <NoCompilerStandardLib>true</NoCompilerStandardLib>
+    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
+    <GenerateDependencyFile>false</GenerateDependencyFile>
+    <TreatWarningsAsErrors>false</TreatWarningsAsErrors>
+    <NoWarn>CS8600;CS8601;CS8602;CS8603;CS8604;CS8618;CS8625;CS0168;CS0219;CS1701;CS1702</NoWarn>
+    <!-- compiled against the game's own .NET 9 libraries; never shipped with the mod -->
+    <RefDir Condition="'$(RefDir)' == ''">/tmp/ref9</RefDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(RefDir)/sts2.dll" Private="false" />
+    <Reference Include="$(RefDir)/GodotSharp.dll" Private="false" />
+    <Reference Include="$(RefDir)/System.*.dll" Private="false" />
+    <Reference Include="$(RefDir)/netstandard.dll" Private="false" />
+    <Reference Include="$(RefDir)/mscorlib.dll" Private="false" />
+    <Reference Include="$(RefDir)/Microsoft.Win32.Primitives.dll" Private="false" />
+  </ItemGroup>
+</Project>
