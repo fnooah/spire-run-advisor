@@ -370,7 +370,6 @@ function shopBoxHTML(a){
   if (R.shop.items.length || (R.shop.unknown||[]).length){ const {best, maw} = planShop(a);
     plan = best.set.length ? `<p class="hero-verdict">Buy <b>${best.set.map(x=>esc(x.label)).join("</b>, <b>")}</b>.</p><p class="small muted" style="margin:2px 0 0">${best.cost} of your ${R.gold} Gold.</p>`
       : `<p class="hero-verdict"><b>Buy nothing.</b></p><p class="small muted" style="margin:2px 0 0">${maw?.skipped?"Keep Maw Bank paying out.":"Nothing here helps your deck enough."}</p>`;
-    if ((R.shop.unknown||[]).length) plan += `<p class="small warn" style="margin:2px 0 0">Name ${R.shop.unknown.length} item${R.shop.unknown.length>1?"s":""} in the Shop tab to include ${R.shop.unknown.length>1?"them":"it"}.</p>`;
   }
   return `<div class="room-h"><span class="eyebrow">Shop</span>${plan?"":`<b>${R.gold} Gold to spend</b>`}<button class="mini" type="button" data-evdone>Done</button></div>${plan}
     <div class="offer-tools" style="margin-top:6px">${P.sample?`<button class="btn${plan?"":" primary"}" type="button" data-shot>${SHOT_LBL()} of the shop</button>`:""}<button class="btn" type="button" data-view="shop">Open the shop planner</button></div>`;

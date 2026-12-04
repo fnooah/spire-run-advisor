@@ -66,7 +66,7 @@ OCR.interpret = o => {
   // top bar: "52/80" HP, then Gold to its right
   const top = lines.filter(l=>l.box[1] < H*0.09);
   for (const l of top) for (const w of l.words||[]){ const m = /^(\d{1,3})\/(\d{1,3})$/.exec(w.text.replace(/\s/g,"").replace(/[Oo]/g,"0").replace(/[lI|]/g,"1")); if (m && +m[2]>=+m[1] && +m[2]>0){ res.hp = [+m[1], +m[2]];
-    const g = top.flatMap(x=>x.words||[]).filter(v=>OCR.num(v.text)!=null && v.box[0] > w.box[0]+w.box[2] && Math.abs(v.box[1]-w.box[1]) < H*0.04).sort((a,b)=>a.box[0]-b.box[0])[0];
+    const g = top.flatMap(x=>x.words||[]).filter(v=>OCR.num(v.text)!=null && v.box[0] > w.box[0]+w.box[2] && v.box[0] < w.box[0]+w.box[2]+W*0.14 && Math.abs(v.box[1]-w.box[1]) < H*0.04).sort((a,b)=>a.box[0]-b.box[0])[0];
     if (g) res.gold = OCR.num(g.text); break; } }
   // names of cards and relics anywhere on screen (not in the top bar)
   const body = lines.filter(l=>l.box[1] >= H*0.09);
@@ -81,7 +81,9 @@ OCR.interpret = o => {
   const oneRow = out => { if (out.length<2) return out; let best = [];
     for (const h of out){ const row = out.filter(o=>Math.abs((o.box[1]+o.box[3]/2)-(h.box[1]+h.box[3]/2)) < H*0.05); if (row.length>best.length) best = row; }
     return best.sort((a,b)=>a.box[0]-b.box[0]); };
-  const nums = body.flatMap(l=>l.words||[]).map(w=>({...w, n:OCR.num(w.text)})).filter(w=>w.n!=null && w.n>=10 && w.n<1000);
+  // prices stand alone under the goods ("24", "©145"): numbers inside card text ("Deal 15 damage") don't count
+  const nums = body.filter(l=>OCR.num(l.text.replace(/\s+/g,""))!=null).flatMap(l=>l.words?.length ? l.words : [{text:l.text, box:l.box}])
+    .map(w=>({...w, n:OCR.num(w.text)})).filter(w=>w.n!=null && w.n>=10 && w.n<1000);
   if (/end turn/.test(low)) { res.screen = "combat"; return res; }
   if (/\blegend\b/.test(low) && /\bunknown\b/.test(low) && /\belite\b/.test(low)) { res.screen = "map"; return res; }
   if (/what shall i do|\bsmith\b/.test(low) && /\brest\b/.test(low)) { res.screen = "rest"; return res; }
@@ -105,9 +107,28 @@ OCR.interpret = o => {
     for (const p of pairs) if (!priceOf.has(p.ci) && !used.has(p.n)){ priceOf.set(p.ci, p.n); used.add(p.n); }
     cards.forEach((h, ci)=>{ const p = priceOf.get(ci); res.items.push({name:h.x.name, kind:"card", upgraded:h.plus, price: p ? p.n : null, sure:true}); });
     const rm = lines.find(l=>/removal/i.test(l.text)); if (rm){ const n = nums.filter(v=>!used.has(v)).sort((a,b)=>Math.hypot(a.box[0]-rm.box[0],a.box[1]-rm.box[1])-Math.hypot(b.box[0]-rm.box[0],b.box[1]-rm.box[1]))[0]; if (n){ used.add(n); res.removal_price = n.n; } }
-    // prices left over sit under relics and potions: hand their icons to the icon matcher
-    for (const n of nums.filter(v=>!used.has(v))){ const s = n.box[3]*3.2, cx = n.box[0]+n.box[2]/2;
-      res.items.push({name:"", kind:"relic", price:n.n, sure:false, icon:"", box: toBox([cx-s/2, n.box[1]-s*1.05, s, s])}); }
+    const cx = b => b[0]+b[2]/2;
+    // A price with card text above it is a card whose title didn't read: name it from its text
+    // (type, cost and description). Relics and potions have only an icon above their price.
+    for (const n of nums.filter(v=>!used.has(v))){
+      const col = body.filter(l=>Math.abs(cx(l.box)-cx(n.box)) < W*0.06 && l.box[1] < n.box[1] && l.box[1] > n.box[1]-H*0.3 && !/^\d+$/.test(l.text.trim()));
+      if (!col.some(l=>l.box[1]+l.box[3] > n.box[1]-H*0.12)) continue; // card text ends just above its price
+      const words = col.map(l=>l.text).join(" ").split(/\s+/).filter(w=>/[a-z]{2,}/i.test(w));
+      if (words.length < 3) continue;
+      const cost = col.find(l=>/^[0-9X]$/.test(l.text.trim()) || /^[0-9X]\s/.test(l.text.trim()))?.text.trim()[0];
+      const text = `${/^\d$/.test(cost||"") ? cost+"-cost " : ""}${col.map(l=>l.text).join(" ")}`;
+      const c = typeof cardFromText==="function" ? cardFromText(text) : null;
+      if (c && res.items.some(i=>i.name===c.name)) continue;
+      used.add(n); res.items.push({name: c?.name || "", kind:"card", price:n.n, sure: !!c, icon: text.slice(0,90)});
+    }
+    // what's left sits under relics (upper row) and potions (lower row)
+    let rest = nums.filter(v=>!used.has(v));
+    // no "Card Removal" text on screen: the removal coin is the price far right of the others
+    if (res.removal_price==null && rest.length>=2){ const byX = [...rest].sort((p,q)=>cx(q.box)-cx(p.box));
+      if (cx(byX[0].box) - cx(byX[1].box) > W*0.06 && byX[0].box[1] > H*0.5){ res.removal_price = byX[0].n; used.add(byX[0]); rest = rest.filter(v=>v!==byX[0]); } }
+    const rowsY = []; for (const n of [...rest].sort((p,q)=>p.box[1]-q.box[1])){ const r = rowsY.find(y=>Math.abs(y-n.box[1]) < H*0.05); if (r==null) rowsY.push(n.box[1]); }
+    for (const n of rest){ const s = n.box[3]*3.2, x = cx(n.box), lowest = rowsY.length>=2 && Math.abs(n.box[1]-rowsY[rowsY.length-1]) < H*0.05;
+      res.items.push({name:"", kind: lowest ? "potion" : "relic", price:n.n, sure:false, icon:"", box: toBox([x-s/2, n.box[1]-s*1.05, s, s])}); }
     return res; }
   // an Ancient: its options are relic names
   const rel = hits(I.relics);

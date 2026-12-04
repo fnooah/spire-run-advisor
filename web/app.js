@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.31";
+const APP_VERSION = "1.32";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -390,6 +390,7 @@ function applyLiveEvent(e){
       if (/^STRIKE_/.test(k)) R.strikes++; else if (/^DEFEND_/.test(k)) R.defends++; else if (CURSES.has(k)) R.curses++;
       else { const x = SAVE_CARD[k]; if (!x) return false; if (!x.starter) R.deck[x.id] = (R.deck[x.id]||0)+1; }
       const nm = SAVE_CARD[k]?.name || niceId(k);
+      EXL.cardTookAt = Date.now();
       if (R.offers.some(id=>BY[id] && !BY[id].relic && !BY[id].potion)){ R.offers = []; R.offerUpg = {}; R.offersFromSave = false; } // you took one: the reward is done
       logPick(`Took ${nm}`); toast(`Live: took ${nm}`); noteGot([nm]); return true;
     }
@@ -440,6 +441,7 @@ function applyLiveEvent(e){
   }
   if (e.k==="vote"){ // picked the next room on the map: this room is over
     let ch = false;
+    EXL.voteAt = Date.now();
     if (R.offers.length){ const cards = R.offers.some(id=>BY[id] && !BY[id].relic && !BY[id].potion);
       R.offers = []; R.offerUpg = {}; R.offersFromSave = false; if (cards) logPick("Skipped the reward"); ch = true; }
     if (R.shop.items.length && clearShop(R)) ch = true;
@@ -480,7 +482,7 @@ function shopBuy(idx, paid){
 }
 // Shops without the game link: watch your Gold in the top bar (Windows' free text reading). When it
 // drops by an item's price (half price after a Membership Card), that item was bought.
-const SHOPW = {key:null, t:null};
+const SHOPW = {key:null, t:null, lastGold:null};
 function watchShop(){
   if (!checksHere() || P.exe?.os!=="windows") return;
   const key = `${run().act}:${run().floor}`; if (SHOPW.key===key) return; SHOPW.key = key; clearTimeout(SHOPW.t);
@@ -491,12 +493,14 @@ function watchShop(){
       const r = await fetch("/api/peek", {headers:{"X-Advisor-Token": EXE.token}});
       if (r.ok){
         const o = await exeApi("/api/ocr", {image: await blobToB64(await r.blob())}), res = OCR.interpret(o), R = run();
-        if (typeof res.gold==="number" && res.gold < R.gold && R.gold - res.gold <= 600){
+        // the same Gold read twice in a row before believing a drop (a hand or effect over the number misreads it)
+        const g = res.gold, sure = typeof g==="number" && SHOPW.lastGold===g; SHOPW.lastGold = g;
+        if (sure && g < R.gold && R.gold - g <= 600){
           const dropped = R.gold - res.gold, half = hasRelic("Membership Card");
           const idx = R.shop.items.findIndex(i=>i.price && [i.price, Math.ceil(i.price/2), Math.floor(i.price/2)].slice(0, half?3:1).some(p=>Math.abs(p-dropped)<=1));
           if (idx>=0) shopBuy(idx, dropped);
           else if (R.shop.removal && Math.abs((half?Math.ceil(R.shop.removal/2):R.shop.removal) - dropped)<=1){ R.gold = res.gold; logPick(`Card removal (${dropped} Gold)`); toast("Card removal bought"); render(); }
-          else { R.gold = res.gold; render(); }
+          else if (g>0){ R.gold = g; render(); }
         }
       }
     } catch(e){}
@@ -820,15 +824,19 @@ function noteGot(names){
 function cardFromText(desc){
   const d = desc.toLowerCase(), words = new Set(d.match(/[a-z]{3,}|\d+/g)||[]);
   const cost = (d.match(/(\d)[- ]cost/)||[])[1], type = (d.match(/\b(attack|skill|power)\b/)||[])[1];
+  // the description's own words (without the cost and type), so a card whose text is only part of
+  // it ("Gain 2 Dexterity." inside "Gain 2 Dexterity this turn.") scores lower than the full match
+  const own = new Set(d.replace(/\d[- ]cost/g," ").replace(/\b(attack|skill|power)\b/g," ").match(/[a-z]{3,}|\d+/g)||[]);
   let best = null, second = 0;
   for (const c of [...(CARDS[S.cls]||[]), ...COLORLESS]){
     const t = c.text.toLowerCase(), tw = t.match(/[a-z]{3,}|\d+/g)||[]; if (!tw.length) continue;
-    let sc = tw.filter(w=>words.has(w)).length / tw.length * 10;
+    const hit = tw.filter(w=>words.has(w)).length, cover = own.size ? new Set(tw.filter(w=>own.has(w))).size / own.size : 1;
+    let sc = hit / tw.length * 10 * (0.6 + 0.4*Math.min(1, cover));
     if (cost && String(c.cost).split("/")[0]===cost) sc += 2;
     if (type && c.type.toLowerCase()===type) sc += 2;
     if (!best || sc > best.sc){ second = best?.sc||0; best = {c, sc}; } else if (sc > second) second = sc;
   }
-  return best && best.sc >= 9 && best.sc - second >= 2.5 ? best.c : null;
+  return best && best.sc >= 8.5 && best.sc - second >= 2 ? best.c : null;
 }
 // You took one of the Ancient's relics (seen in the save or the game log): that choice is over.
 function ancientTaken(R){
@@ -1601,7 +1609,7 @@ function renderShop(a){
   let ahead = "";
   if (R.map && R.map.act===R.act && typeof planRoutes==="function"){ try { const pl = planRoutes(R.map, a); const curT = R.map.pts[pl.cur]?.t, shops = (pl.best?.p||[]).filter(k=>R.map.pts[k]?.t==="$"), nx = R.map.inRoom && curT==="$" ? shops[0] : shops[1]; if (nx) ahead = `Your route has another shop on row ${rowOf(nx)}.`; } catch(e){} }
   const mawNote = maw ? `<p class="small warn">Maw Bank is still paying 12 Gold a floor (about ${maw.gold} more this run). Buying anything here, even a removal, switches it off${maw.skipped ? `, and nothing here is worth that. Skip this shop and save up for one big trip later.` : `. This shop is worth it anyway.`}</p>` : "";
-  const needN = unk.length ? `<p class="small warn">Name the ${unk.length} ${unk.length===1?"item":"items"} the screenshot couldn't read to include ${unk.length===1?"it":"them"}.</p>` : "";
+  const needN = ""; // items it couldn't name are left out quietly (they stay in the list to pick if you want)
   const needP = unpriced.length ? `<p class="small warn">Type the price for ${unpriced.slice(0,4).map(esc).join(", ")}${unpriced.length>4?" and more":""} to include ${unpriced.length>1?"them":"it"}.</p>` : "";
   if (!R.shop.items.length && !unk.length && !(R.shop.removal>0)) $("sPlan").innerHTML = `<p class="verdict-line">Add what the shop is selling.</p><p class="muted">${P.sample?"Paste or drop a screenshot of the shop, or search":"Search"} for each item on the left.</p>`;
   else if (!best.set.length) $("sPlan").innerHTML = `<p class="verdict-line">${maw?.skipped?"Don't buy anything here.":`Save your Gold. Nothing here is worth it${R.shop.items.length?" for your deck":""}.`}</p>${mawNote}${needN}${needP}${ahead?`<p class="muted">${esc(ahead)}</p>`:""}`;
@@ -2127,6 +2135,13 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
   // at Neow the options appear after its opening line: if this read came too early, look again
   if (res && EXE && EXL.neow && res.screen!=="ancient" && !S.aOffers.length && (EXL.neowTries||0) < 2){
     EXL.neowTries = (EXL.neowTries||0) + 1; shotStatus("Waiting for Neow's offers…"); setTimeout(()=>{ if (EXL.neow && !S.aOffers.length) exeCapture(); }, 4000); return; }
+  // a new act's Ancient: its offers come after its opening line, so look again if they weren't up yet
+  if (res && EXE && EXL.readWhy==="ancient" && res.screen!=="ancient"){
+    EXL.ancTries = (EXL.ancTries||0) + 1;
+    if (EXL.ancTries <= 3){ shotStatus("Waiting for the Ancient's offers…"); setTimeout(()=>{ if (EXL.room==="Event"){ EXL.retryWhy = "ancient"; exeCapture(); } }, 3500); return; }
+    EXL.ancTries = 0;
+  }
+  if (res?.screen==="ancient") EXL.ancTries = 0;
   // walking into a shop: if the wares weren't on screen yet (the Merchant still talking), look again
   if (res && EXE && EXL.shopAuto && EXL.room==="Merchant"){
     if (res.screen==="shop" && res.items?.length) EXL.shopAuto = false;
@@ -2134,6 +2149,8 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
     else EXL.shopAuto = false;
   }
   if (res && EXE) EXL.lastRead = {at: Date.now(), screen: res.screen, items: res.items, gold: res.gold, hp: res.hp, event: res.event, why: EXL.readWhy||"", engine: P.exe?.engine||""};
+  // a card reward read that finished after you'd already taken a card (or moved on): don't put the offers back
+  if (res && ["card_reward","rewards"].includes(res.screen) && Math.max(EXL.cardTookAt||0, EXL.voteAt||0) > SHOT.t0 - 1500){ shotStatus(""); render(); return; }
   if (res){ shotStatus(""); applyShot(res); return; }
   const c = lastErr?.code;
   shotStatus(c==="cancelled" ? "Stopped." : c==="rate_limited" ? (EXE && lastErr?.message ? lastErr.message : "Too many requests right now. Try again in a minute.")
@@ -2218,7 +2235,7 @@ function applyShot(res){
     const roomKey = `${R.act}:${R.map?.visited?.length ?? "?"}`;
     const merge = R.shop.items.length && R.shop.room===roomKey && Date.now()-(R.shop.readAt||0) < 30*60*1000;
     const fresh = found.filter(f=>!f.x.starter).map(f=>({id:f.x.id, price: Math.max(0, Math.round(f.price||0)), upg:(f.upg && !f.x.relic && !f.x.potion)||undefined}));
-    if (merge){ for (const f of fresh){ const have = R.shop.items.find(i=>i.id===f.id); if (have){ if (!have.price && f.price) have.price = f.price; } else if (R.shop.items.length<SHOP_MAX && !(R.shop.bought||[]).includes(f.id)) R.shop.items.push(f); } }
+    if (merge){ for (const f of fresh){ const have = R.shop.items.find(i=>i.id===f.id); if (have){ if (f.price) have.price = f.price; } else if (R.shop.items.length<SHOP_MAX && !(R.shop.bought||[]).includes(f.id)) R.shop.items.push(f); } }
     else { R.shop.items = fresh.slice(0,SHOP_MAX); R.shop.bought = []; }
     R.shop.room = roomKey; R.shop.readAt = Date.now(); R.shop.atSave = lastSave ? (lastSave.visited_map_coords||[]).length : null;
     // relics and potions it couldn't name for sure: you pick them from a list
@@ -2231,7 +2248,7 @@ function applyShot(res){
     const noPrice = R.shop.items.filter(i=>!i.price).length;
     render();
     const any = found.length + nUnk;
-    shotStatus(any ? `${merge?"Added to the list you had. ":""}Found ${found.length} item${found.length===1?"":"s"}${typeof res.removal_price==="number"?" and the removal price":""}${typeof res.gold==="number"?`, and your ${R.gold} Gold`:""}. ${nUnk?`Name the ${nUnk} ${nUnk===1?"item":"items"} it couldn't read (on the right). `:""}${noPrice?`Type the ${noPrice===1?"price":noPrice+" prices"} it missed. `:""}Check the prices.` : "Didn't find any items in that screenshot. Make sure the whole shop is in view, or add them by hand.", !any);
+    shotStatus(any ? `${merge?"Added to the list you had. ":""}Found ${found.length} item${found.length===1?"":"s"}${typeof res.removal_price==="number"?" and the removal price":""}${typeof res.gold==="number"?`, and your ${R.gold} Gold`:""}. ${noPrice?`Type the ${noPrice===1?"price":noPrice+" prices"} it missed. `:""}Check the prices.` : "Didn't find any items in that screenshot. Make sure the whole shop is in view, or add them by hand.", !any);
     toast(any ? `Read the shop: ${any} items` : "No shop items found", any>0);
     return;
   } else if (res?.screen==="treasure" && !found.some(f=>f.x.relic)){

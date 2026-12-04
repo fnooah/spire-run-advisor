@@ -68,7 +68,8 @@ var lv = struct {
 	runEv    []liveEvent // every player event since the run began (or since this log began)
 	gen      int64
 	lastLoc  string
-	roomsRun int // rooms entered since the run began
+	roomsRun int  // rooms entered since the run began
+	actStart bool // moved to the next act: its first room is the act's Ancient
 	// combat tips: when the player's turn starts
 	lastMove   time.Time // enemies acting
 	turnAsk    time.Time // last turn-start capture
@@ -164,7 +165,7 @@ func parseLogLine(line string) bool {
 				e.Players = append(e.Players, mpPlayer{ID: p[1], Char: p[2]})
 			}
 		}
-		lv.embark, lv.runEv, lv.lastLoc, lv.roomsRun = e, nil, "", 0
+		lv.embark, lv.runEv, lv.lastLoc, lv.roomsRun, lv.actStart = e, nil, "", 0, false
 		lv.gen++
 		return true
 	case reWrote.MatchString(line):
@@ -252,6 +253,7 @@ func parseLogLine(line string) bool {
 		lv.enc = ""
 		return true
 	case reActNext.MatchString(line):
+		lv.actStart = true
 		return add(liveEvent{K: "act"})
 	case reRunEnd.MatchString(line):
 		lv.enc = ""
@@ -312,11 +314,18 @@ func tailLog() bool {
 	lv.logPartial = append([]byte(nil), b[cut+1:]...)
 	changed := false
 	inFight := lv.enc != ""
-	rewardOpened, treasure, neow, merchant := false, false, false, false
+	rewardOpened, treasure, neow, merchant, ancient := false, false, false, false, false
 	for _, line := range strings.Split(string(b[:cut]), "\n") {
-		was := lv.room
+		was, rooms := lv.room, lv.roomsRun
 		if parseLogLine(line) {
 			changed = true
+		}
+		// A new act opens with its Ancient (an event room): read its three offers, like Neow's.
+		if lv.roomsRun != rooms {
+			if lv.actStart && lv.room == "Event" {
+				ancient = true
+			}
+			lv.actStart = false
 		}
 		if lv.room == "Treasure" && was != "Treasure" {
 			treasure = true
@@ -344,6 +353,9 @@ func tailLog() bool {
 	}
 	if neow && lv.logReady && autoReadOn() {
 		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot("neow") }() // after Neow's opening line
+	}
+	if ancient && lv.logReady && autoReadOn() {
+		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot("ancient") }() // after its opening line
 	}
 	if rewardOpened && lv.logReady && autoReadOn() {
 		go func() { time.Sleep(1100 * time.Millisecond); _, _ = takeSettledShot("reward") }()

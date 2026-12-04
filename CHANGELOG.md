@@ -2,6 +2,13 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.32
+- **Card rewards clear when you take one:** a screen read that finished after you'd picked a card no longer puts the offers back.
+- **New act Ancients are read automatically** (like Neow), looking again if the offers aren't up yet.
+- **Better shop reading with Windows:** numbers inside card text ("Deal 15 damage") are no longer taken as prices; cards whose title doesn't read (grey titles like Anticipate or Snakebite) are named from their text; the removal coin is found without its label; the bottom row is matched against potions only; a new read updates old prices.
+- **Shop Gold is safer:** a Gold change has to read the same twice before it counts, and only the number next to your HP is taken as Gold.
+- **No more "name the items" messages:** items it can't name are left out quietly (you can still pick them in the Shop tab).
+
 ## v1.31
 - **Sharper Windows reader:** when a reading comes back thin (screen not recognized, cards, prices or event options missing), the screen is read a second time, cut into enlarged, higher-contrast tiles, and the better reading is kept. Complete readings stay as fast as before.
 - **Look-alike letters forgiven:** misreads like "Acrobatlcs", "Footvvork" or "Survlvor" now snap to the right card; very short names still have to be exact, and a read that's equally close to two names is left unread rather than guessed. Prices like "1O5" or "©75" read as numbers.
