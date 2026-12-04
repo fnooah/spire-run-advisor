@@ -8,6 +8,7 @@ import (
 	_ "image/jpeg"
 	_ "image/png"
 	"net/http"
+	"sort"
 )
 
 type ocrWord struct {
@@ -24,6 +25,7 @@ type ocrOut struct {
 	Width  int       `json:"width"`
 	Height int       `json:"height"`
 	Lines  []ocrLine `json:"lines"`
+	Zoomed bool      `json:"zoomed,omitempty"`
 }
 
 func (l *ocrLine) box() {
@@ -65,6 +67,7 @@ func toBGRA(img image.Image, maxDim int) ([]byte, int, int, float32) {
 func handleOCR(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Image string `json:"image"`
+		Zoom  bool   `json:"zoom"` // also read it again enlarged, in tiles (slower, more accurate)
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 40<<20)).Decode(&in); err != nil {
 		fail(w, 400, "invalid_request", "Bad request")
@@ -85,5 +88,162 @@ func handleOCR(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "upstream_error", err.Error())
 		return
 	}
+	if in.Zoom {
+		zoomOCR(img, out)
+	}
 	writeJSON(w, 200, out)
+}
+
+// The zoom pass: the game's title font is easy to misread at screen size, and a full screen is
+// already at Windows' size limit. So the screen is read again in overlapping tiles, each enlarged
+// 2x with the contrast stretched, and those lines replace the full-size reading where they overlap.
+func zoomOCR(img image.Image, out *ocrOut) {
+	b := img.Bounds()
+	W, H := b.Dx(), b.Dy()
+	if W < 400 || H < 300 {
+		return
+	}
+	cols, rows := 4, 3
+	tw, th := W/cols, H/rows
+	ox, oy := tw/3, th/4 // overlap, so a title cut by one tile is whole in the next
+	var zoomed []ocrLine
+	for r := 0; r < rows; r++ {
+		for c := 0; c < cols; c++ {
+			x0, y0 := b.Min.X+max(0, c*tw-ox), b.Min.Y+max(0, r*th-oy)
+			x1, y1 := min(b.Max.X, b.Min.X+(c+1)*tw+ox), min(b.Max.Y, b.Min.Y+(r+1)*th+oy)
+			tile := enlarge(img, image.Rect(x0, y0, x1, y1), 2)
+			res, err := runOCR(tile)
+			if err != nil {
+				return
+			}
+			for _, l := range res.Lines {
+				for i := range l.Words {
+					wd := &l.Words[i]
+					wd.Box = [4]int{wd.Box[0]/2 + x0 - b.Min.X, wd.Box[1]/2 + y0 - b.Min.Y, wd.Box[2] / 2, wd.Box[3] / 2}
+				}
+				l.Box = [4]int{l.Box[0]/2 + x0 - b.Min.X, l.Box[1]/2 + y0 - b.Min.Y, l.Box[2] / 2, l.Box[3] / 2}
+				zoomed = append(zoomed, l)
+			}
+		}
+	}
+	out.Lines = mergeOCRLines(zoomed, out.Lines)
+	out.Zoomed = true
+}
+
+// Zoomed lines first (longest wins where two overlap, e.g. in the tile overlaps), then any
+// full-size line that no zoomed line covers.
+func mergeOCRLines(zoomed, full []ocrLine) []ocrLine {
+	overlap := func(a, b [4]int) float64 {
+		ix := min(a[0]+a[2], b[0]+b[2]) - max(a[0], b[0])
+		iy := min(a[1]+a[3], b[1]+b[3]) - max(a[1], b[1])
+		if ix <= 0 || iy <= 0 {
+			return 0
+		}
+		small := min(a[2]*a[3], b[2]*b[3])
+		if small <= 0 {
+			return 0
+		}
+		return float64(ix*iy) / float64(small)
+	}
+	sort.SliceStable(zoomed, func(i, j int) bool { return len(zoomed[i].Text) > len(zoomed[j].Text) })
+	var keep []ocrLine
+	for _, l := range zoomed {
+		dup := false
+		for _, k := range keep {
+			if overlap(l.Box, k.Box) > 0.6 {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			keep = append(keep, l)
+		}
+	}
+	for _, l := range full {
+		covered := false
+		for _, k := range keep {
+			if overlap(l.Box, k.Box) > 0.5 {
+				covered = true
+				break
+			}
+		}
+		if !covered {
+			keep = append(keep, l)
+		}
+	}
+	sort.SliceStable(keep, func(i, j int) bool {
+		if abs(keep[i].Box[1]-keep[j].Box[1]) > 8 {
+			return keep[i].Box[1] < keep[j].Box[1]
+		}
+		return keep[i].Box[0] < keep[j].Box[0]
+	})
+	return keep
+}
+
+func abs(a int) int {
+	if a < 0 {
+		return -a
+	}
+	return a
+}
+
+// A piece of the picture, scaled up (bilinear) with its brightness range stretched to full.
+func enlarge(img image.Image, r image.Rectangle, k int) *image.RGBA {
+	w, h := r.Dx(), r.Dy()
+	src := image.NewRGBA(image.Rect(0, 0, w, h))
+	lo, hi := 255, 0
+	for y := 0; y < h; y++ {
+		for x := 0; x < w; x++ {
+			cr, cg, cb, _ := img.At(r.Min.X+x, r.Min.Y+y).RGBA()
+			i := src.PixOffset(x, y)
+			src.Pix[i], src.Pix[i+1], src.Pix[i+2], src.Pix[i+3] = byte(cr>>8), byte(cg>>8), byte(cb>>8), 255
+			if (x+y)%7 == 0 {
+				l := int((cr>>8)*3+(cg>>8)*6+(cb>>8)) / 10
+				lo, hi = min(lo, l), max(hi, l)
+			}
+		}
+	}
+	scale := 1.0
+	if hi-lo > 30 && hi-lo < 230 {
+		scale = 255.0 / float64(hi-lo)
+	} else {
+		lo = 0
+	}
+	stretch := func(v float64) byte {
+		v = (v - float64(lo)) * scale
+		if v < 0 {
+			return 0
+		}
+		if v > 255 {
+			return 255
+		}
+		return byte(v)
+	}
+	out := image.NewRGBA(image.Rect(0, 0, w*k, h*k))
+	for y := 0; y < h*k; y++ {
+		fy := (float64(y)+0.5)/float64(k) - 0.5
+		y0 := max(0, min(h-1, int(fy)))
+		y1 := min(h-1, y0+1)
+		dy := fy - float64(y0)
+		if dy < 0 {
+			dy = 0
+		}
+		for x := 0; x < w*k; x++ {
+			fx := (float64(x)+0.5)/float64(k) - 0.5
+			x0 := max(0, min(w-1, int(fx)))
+			x1 := min(w-1, x0+1)
+			dx := fx - float64(x0)
+			if dx < 0 {
+				dx = 0
+			}
+			o := out.PixOffset(x, y)
+			for ch := 0; ch < 3; ch++ {
+				a := float64(src.Pix[src.PixOffset(x0, y0)+ch])*(1-dx) + float64(src.Pix[src.PixOffset(x1, y0)+ch])*dx
+				bb := float64(src.Pix[src.PixOffset(x0, y1)+ch])*(1-dx) + float64(src.Pix[src.PixOffset(x1, y1)+ch])*dx
+				out.Pix[o+ch] = stretch(a*(1-dy) + bb*dy)
+			}
+			out.Pix[o+3] = 255
+		}
+	}
+	return out
 }

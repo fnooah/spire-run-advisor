@@ -238,6 +238,7 @@ func doExtractGameIcons() (int, error) {
 	stamp := strconv.FormatInt(st.Size(), 10) + "-" + strconv.FormatInt(st.ModTime().Unix(), 10)
 	out := gameIconDir()
 	_, textErr := os.Stat(filepath.Join(out, "text.json"))
+	stamp += "-t2" // text.json now includes events
 	if b, err := os.ReadFile(filepath.Join(out, "stamp")); err == nil && string(b) == stamp && textErr == nil {
 		es, _ := os.ReadDir(filepath.Join(out, "relics"))
 		ps, _ := os.ReadDir(filepath.Join(out, "potions"))
@@ -323,6 +324,28 @@ func writeGameText(p *pckFile, path string) error {
 			}
 		}
 		out[kind] = m
+	}
+	// events: the title and the first page's options ("ID.pages.INITIAL.options.X.title/description")
+	if b, err := p.read("localization/eng/events.json"); err == nil {
+		var kv map[string]string
+		if json.Unmarshal(b, &kv) == nil {
+			ev := map[string]map[string]string{}
+			for k, v := range kv {
+				parts := strings.Split(k, ".")
+				if len(parts) == 2 && parts[1] == "title" {
+					if ev[parts[0]] == nil {
+						ev[parts[0]] = map[string]string{}
+					}
+					ev[parts[0]]["t"] = v
+				} else if len(parts) == 6 && parts[1] == "pages" && parts[2] == "INITIAL" && parts[3] == "options" {
+					if ev[parts[0]] == nil {
+						ev[parts[0]] = map[string]string{}
+					}
+					ev[parts[0]]["o."+parts[4]+"."+parts[5]] = v
+				}
+			}
+			out["events"] = ev
+		}
 	}
 	b, _ := json.Marshal(out)
 	_ = os.MkdirAll(filepath.Dir(path), 0o755)

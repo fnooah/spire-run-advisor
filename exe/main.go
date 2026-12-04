@@ -544,8 +544,8 @@ func main() {
 	mux.HandleFunc("/api/relay", api("POST", handleRelay))
 	mux.HandleFunc("/api/ocr", api("POST", handleOCR))
 	mux.HandleFunc("/api/gamelink/folder", api("POST", handleModsFolder))
+	mux.HandleFunc("/api/history", api("GET", handleHistory))
 	mux.HandleFunc("/api/gamelink/mod", api("GET", handleLinkStatus))
-	mux.HandleFunc("/api/gamelink/install", api("POST", handleLinkInstall))
 	mux.HandleFunc("/api/gamelink/remove", api("POST", handleLinkRemove))
 	mux.HandleFunc("/api/handoff", api("POST", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 200, map[string]any{"ok": true})

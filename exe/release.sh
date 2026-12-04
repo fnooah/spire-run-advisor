@@ -26,11 +26,6 @@ open('/home/claude/advisor-exe/advisor.html','w').write(out)
 PY
 NAME="Spire Run Advisor v$V"
 rm -rf /tmp/z && mkdir -p "/tmp/z/$NAME"
-# Spire Advisor Link (the read-only game mod) is built from ../advisor-link against the game's own
-# libraries (staged in /tmp/ref9, never shipped) and packed into the exe. Skipped if those aren't here.
-if command -v dotnet >/dev/null && [ -f /tmp/ref9/sts2.dll ]; then
-  (cd /home/claude/advisor-link && dotnet build -c Release -o out -v q >/tmp/linkmod.log 2>&1 && cp out/SpireAdvisorLink.dll SpireAdvisorLink.json "$EXE/linkmod/") || { echo "mod build failed (see /tmp/linkmod.log)"; exit 1; }
-fi
 "$EXE/winres/make.sh" "$V"   # icon, version details and manifest (antivirus trusts exes that describe themselves)
 # Not stripped (-s -w): stripped Go exes look more like malware to antivirus heuristics.
 # The exe keeps one fixed name so updates can replace it and shortcuts keep working.

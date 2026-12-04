@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.29";
+const APP_VERSION = "1.31";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -119,11 +119,40 @@ function exeSample(){
   call.limits = async () => ({maxPromptBytes: 200000, images: {maxCount: 5, maxInputBytes: 5e6, mediaTypes: ["image/jpeg","image/png","image/gif","image/webp"]}});
   return call;
 }
+// Hybrid: Windows' free text reading first (instant, no Claude), Claude only when that isn't enough.
+// Text screens it reads well: card rewards, card picks, events, Ancients, rest sites, the map.
+// Shops, chests (icons), fights with combat tips and anything unclear go to Claude.
+function hybridGood(res){
+  if (!res) return false;
+  switch (res.screen){
+    case "card_reward": return (res.items||[]).filter(i=>i.name).length >= 2;
+    case "card_select": return (res.select?.cards||[]).length >= 1;
+    case "event": return !!res.event?.name;
+    case "ancient": return (res.items||[]).length >= 2;
+    case "relic_choice": return (res.items||[]).length >= 1 && res.items.every(i=>i.name);
+    case "rest": case "map": return true;
+    case "combat": return !S.ui.combatTips;
+    default: return false;
+  }
+}
+function hybridSample(){
+  const ocr = ocrSample(), cl = exeSample();
+  const call = (input, opts) => cl(input, opts); // plain questions (no screenshot) always go to Claude
+  call.json = async (input, opts={}) => {
+    if ([].concat(opts.images||[]).length){
+      try { const r = await ocr.json(input, opts); if (hybridGood(r)){ r.by = "windows"; return r; } } catch(e){}
+    }
+    const r = await cl.json(input, opts); if (r && typeof r==="object") r.by = "claude"; return r;
+  };
+  call.limits = cl.limits; call.hybrid = true;
+  return call;
+}
+function hybridOn(){ return (S.ui.hybrid ?? true) && (P.exe?.engine==="claude-code" || P.exe?.engine==="api") && P.exe?.os==="windows"; }
 async function exeRefresh(){
   try { P.exe = await exeApi("/api/status"); } catch(e){ P.exe = {hasKey:false, err:e.message}; }
   if (P.exe && P.exe.combatTips!=null && !!P.exe.combatTips!==!!S.ui.combatTips) exeApi("/api/ovl", {combatTips: !!S.ui.combatTips}).catch(()=>{}); // keep the exe's copy of the setting in step
   if (P.exe.engine==="ocr"){ P.sample = ocrSample(); P.imgOK = true; P.imgTypes = null; P.imgMax = 1; } // free: Windows' own text recognition
-  else if (P.exe.engine){ P.sample = exeSample(); P.imgOK = true; P.imgTypes = null; P.imgMax = 5; } else { P.sample = null; P.imgOK = false; }
+  else if (P.exe.engine){ P.sample = hybridOn() ? hybridSample() : exeSample(); P.imgOK = true; P.imgTypes = null; P.imgMax = 5; } else { P.sample = null; P.imgOK = false; }
   P.ready = true; render(); renderExe();
 }
 // ---- the .exe also reads your save by itself and keeps the overlay in step ----
@@ -421,7 +450,8 @@ function applyLiveEvent(e){
     return ch;
   }
   if (e.k==="skip"){ if (R.offers.length){ R.offers = []; R.offerUpg = {}; R.offersFromSave = false; logPick("Skipped the reward"); return true; } return false; }
-  if (e.k==="runend"){ if (!R.ended){ R.ended = true; return true; } return false; }
+  if (e.k==="runend"){ if (typeof loadMine==="function") setTimeout(()=>loadMine(true), 4000); // the game writes the run's history file
+    if (!R.ended){ R.ended = true; return true; } return false; }
   return false;
 }
 // A screen capture from Ctrl+Shift+X or the Read screen button: the first window to claim it reads it.
@@ -593,6 +623,7 @@ function renderOverlayBar(){
 function engineOptions(){
   const e = P.exe; if (!e) return [];
   const o = [];
+  if ((e.ccPath || e.hasKey) && e.os==="windows") o.push(["hybrid", "Hybrid: Windows first, Claude when needed"]);
   if (e.ccPath) o.push(["claude-code", "Claude (Claude Code)"]);
   if (e.hasKey) o.push(["api", "Claude (API key)"]);
   if (e.os==="windows") o.push(["ocr", "Windows (free, offline)"]);
@@ -600,7 +631,7 @@ function engineOptions(){
 }
 function engineSelectHTML(id){
   const o = engineOptions(); if (o.length < 2) return "";
-  return `<label${id?` for="${id}"`:""} title="Claude reads every screen, including icons, and gives combat tips. Windows' text recognition is free and offline but reads text only.">Screen reading <select ${id?`id="${id}" `:""}data-engine>${o.map(([v,l])=>`<option value="${v}"${P.exe.engine===v?" selected":""}>${esc(l)}</option>`).join("")}</select></label>`;
+  return `<label${id?` for="${id}"`:""} title="Claude reads every screen, including icons, and gives combat tips. Windows' text recognition is free and offline but reads text only.">Screen reading <select ${id?`id="${id}" `:""}data-engine>${o.map(([v,l])=>`<option value="${v}"${(hybridOn() ? v==="hybrid" : P.exe.engine===v)?" selected":""}>${esc(l)}</option>`).join("")}</select></label>`;
 }
 function applyOvlLook(){
   if (!OVERLAY) return;
@@ -609,35 +640,35 @@ function applyOvlLook(){
 }
 async function renderStatus(){
   const list = $("statusList"); if (!list) return;
-  const lm = await exeApi("/api/gamelink/mod").catch(()=>null);
-  let d; try { d = await exeApi("/api/diag"); } catch(e){ list.innerHTML = `<li class="bad"><span></span><b>Advisor</b><span>${esc(e.message)}</span></li>`; return; }
+  list.innerHTML = '<li class="warn"><span></span><b>Status</b><span>Checking…</span></li>';
+  const within = (p, ms) => Promise.race([p, new Promise(ok=>setTimeout(()=>ok(null), ms))]);
+  const lm = await within(exeApi("/api/gamelink/mod").catch(()=>null), 2500);
+  let d; try { d = await within(exeApi("/api/diag"), 6000); if (!d) throw {message: "The advisor took too long to answer. Press Refresh."}; } catch(e){ list.innerHTML = `<li class="bad"><span></span><b>Advisor</b><span>${esc(e.message)}</span></li>`; return; }
   const ago = s => s<60 ? `${s}s ago` : s<3600 ? `${Math.round(s/60)} min ago` : `${Math.round(s/3600)} h ago`;
   const row = (cls, label, txt) => `<li class="${cls}"><span></span><b>${esc(label)}</b><span>${txt}</span></li>`;
-  list.innerHTML = [
+  try { list.innerHTML = [
     row("ok", "Version", `v${esc(d.version)} on ${esc(d.os)}`),
     d.saveFound ? row("ok", "Save", `Changed ${ago(d.saveAgoSec)} <code>${esc(d.savePath)}</code>`) : row("warn", "Save", `No run in progress. Looking in <code>${esc(d.saveRoot)}</code>`),
     d.logFound ? row("ok", "Game log", `Changed ${ago(d.logAgoSec)}${d.pendingEvents?`, ${d.pendingEvents} update${d.pendingEvents>1?"s":""} since the last save`:""} <code>${esc(d.logPath)}</code>`) : row("warn", "Game log", `Not found, so rewards show up a room later. <code>${esc(d.logPath)}</code>`),
     row(d.fight||d.room ? "ok" : "warn", "Right now", d.fight ? `Fighting ${esc(ENC_NAME(d.fight))}` : d.room ? `In ${esc(ROOM_NAME[d.room]||d.room)}` : "Nothing yet (start the game)"),
     row(GL.ok ? "ok" : "warn", "Game link", linkRowHTML(lm)),
-    row(d.engine ? "ok" : "warn", "Screen reading", d.engine==="claude-code" ? `Claude Code <code>${esc(d.claudePath)}</code>` : d.engine==="api" ? "Your API key" : "Off. Set it up under Screenshots."),
+    row(d.engine ? "ok" : "warn", "Screen reading", (hybridOn() ? "Hybrid: Windows text reading first, then " : "") + (d.engine==="claude-code" ? `Claude Code <code>${esc(d.claudePath)}</code>` : d.engine==="api" ? "Your API key" : d.engine==="ocr" ? "Windows text reading (free, offline)" : "Off. Set it up under Screenshots.")),
     row(d.iconsCached || /^\d/.test(d.gameIcons||"") ? "ok" : "warn", "Icons", `${/^\d/.test(d.gameIcons||"") ? d.gameIcons : d.gameIcons==="working" ? "Reading the game's icons…" : d.gameIcons ? `Game icons ${d.gameIcons}` : "Game icons not read yet"}; ${d.iconsCached} downloaded${ICONS.test?.relic ? `; self-test: ${ICONS.test.relic.alike + (ICONS.test.potion?.alike||0)} look-alike pairs, double-checked when matching` : ""}${GAME_TEXT.loaded?`; ${GAME_TEXT.added} relics and potions added from the game's text`:""}${typeof iconLearnedCount==="function"&&iconLearnedCount()?`, ${iconLearnedCount()} learned from you <button class="mini" type="button" id="forgetIcons">Forget learned</button>`:""}`),
     row(d.os!=="windows" ? "warn" : d.overlayBrowser ? "ok" : "bad", "Overlay", d.os!=="windows" ? "Stays on top only on Windows" : d.overlayBrowser ? `${d.overlayOpen?"Open":"Closed"} · ${esc(d.overlayBrowser.split(/[\\/]/).slice(-1)[0])}` : "Needs Edge or Chrome"),
-  ].join("");
+  ].join(""); } catch(e){ console.error(e); list.innerHTML += row("bad", "Status", "Part of this check failed: " + esc(e.message||e) + ". Press Refresh."); }
 }
 // Spire Advisor Link: our own read-only mod for exact game state.
 function linkRowHTML(lm){
-  const by = GL.ok ? ` Connected (${esc(GL.mode||"")}): exact game state, no screen reading needed.` : "";
-  if (!lm || lm.error) return (GL.ok ? by : "Not connected.") + (lm?.error ? ` ${esc(lm.error)}` : "");
-  const what = `<details class="small"><summary>What it is</summary>Spire Advisor Link is a small <b>read-only</b> mod made for this advisor: it tells the advisor what's on screen (your hand, enemies and intents, rewards, shops, the map) and can't play or click anything. It doesn't affect gameplay, so co-op partners don't need it. <b>Saves:</b> the first time the game starts with a mod, it copies your saves and keeps modded progress separate; if you later remove the mod, the game goes back to your saves from before. The first launch asks "Load Mods?": choose Load Mods and restart the game.</details>`;
-  if (!lm.installed) return `Not installed.${by} <button class="mini primary" type="button" data-linkinstall>Install Spire Advisor Link</button>${what}`;
-  const state = GL.ok && /Spire Advisor Link/.test(lm.hello||"") ? "Installed and connected." : GL.ok ? "Installed; connected through STS2MCP for now." : "Installed. Start (or restart) the game and choose Load Mods.";
-  return `${state}${lm.current===false ? ` <button class="mini primary" type="button" data-linkinstall>Update it</button>` : ""} <button class="mini" type="button" data-linkremove>Remove</button>${what}`;
+  // The advisor works from your normal saves (log, save file and screen reading). A game mod is
+  // optional: if STS2MCP is running it's used for exact readings; the old Spire Advisor Link can be removed here.
+  if (lm?.installed) return `Spire Advisor Link (the mod from v1.29) is still installed, so the game keeps separate modded saves. <button class="mini" type="button" data-linkremove>Remove it</button> <span class="small muted">Close the game first.</span>`;
+  if (GL.ok) return `Connected (${esc(GL.mode||"")}) to a game mod: exact readings, no screen reading needed.`;
+  return "Not used: the advisor reads your save, the game log and the screen, so your normal saves stay as they are.";
 }
-document.addEventListener("click", e=>{ const b = e.target.closest("[data-linkinstall],[data-linkremove]"); if (!b) return;
-  const rm = b.hasAttribute("data-linkremove");
-  if (rm && !confirmLinkRemove) { confirmLinkRemove = true; b.textContent = "Remove? Your game goes back to unmodded saves"; setTimeout(()=>{ confirmLinkRemove = false; }, 6000); return; }
+document.addEventListener("click", e=>{ const b = e.target.closest("[data-linkremove]"); if (!b) return;
+  if (!confirmLinkRemove) { confirmLinkRemove = true; b.textContent = "Remove? Your game goes back to your normal saves"; setTimeout(()=>{ confirmLinkRemove = false; }, 6000); return; }
   confirmLinkRemove = false; b.disabled = true;
-  exeApi(rm ? "/api/gamelink/remove" : "/api/gamelink/install", {}).then(()=>{ toast(rm ? "Spire Advisor Link removed. Restart the game." : "Installed. Restart the game and choose Load Mods."); renderStatus(); })
+  exeApi("/api/gamelink/remove", {}).then(()=>{ toast("Spire Advisor Link removed. Restart the game."); renderStatus(); })
     .catch(err=>{ b.disabled = false; toast(err.message); }); });
 let confirmLinkRemove = false;
 document.addEventListener("click", e=>{ const b = e.target.closest("[data-modsfolder]"); if (!b) return;
@@ -646,7 +677,7 @@ function renderExe(){
   const btn = $("exeSetupBtn"), box = $("exePanel"); if (!btn || !box) return;
   btn.hidden = !EXE || OVERLAY; if ($("exeOverlayBtn")) $("exeOverlayBtn").hidden = !EXE || OVERLAY; if (!EXE) { box.hidden = true; return; }
   const eng = P.exe?.engine, cc = P.exe?.ccPath;
-  btn.textContent = eng==="claude-code" ? "Screenshots: on (Claude Code)" : eng==="api" ? "Screenshots: on (API key)" : eng==="ocr" ? "Screenshots: on (free, Windows)" : "Set up screenshots";
+  btn.textContent = hybridOn() ? "Screenshots: on (hybrid)" : eng==="claude-code" ? "Screenshots: on (Claude Code)" : eng==="api" ? "Screenshots: on (API key)" : eng==="ocr" ? "Screenshots: on (free, Windows)" : "Set up screenshots";
   $("exeState").innerHTML = eng==="claude-code" ? "Screenshot reading is <b>on</b>, through Claude Code."
     : eng==="api" ? `Screenshot reading is <b>on</b> with API key ${esc(P.exe.keyHint||"")} (model ${esc(P.exe.model||"")}).`
     : eng==="ocr" ? "Screenshot reading is <b>on</b> with Windows' built-in text recognition: free and offline. It reads card names, shops, events and Ancients; relics and potions shown only as icons go through the icon matcher. Claude Code or an API key reads more (and plans fights)."
@@ -658,7 +689,7 @@ function renderExe(){
   $("exeRemove").hidden = !P.exe?.hasKey;
 }
 (async ()=>{
-  if (EXE){ exeRefresh(); exeStartLive(); return; }
+  if (EXE){ exeRefresh(); exeStartLive(); if (typeof loadMine==="function") setTimeout(()=>loadMine().then(()=>render()), 1500); return; }
   if (!window.claude?.use){ P.ready = true; return; }
   // screenshots first, on their own, so a party/history hiccup can't hide them
   try { const sample = await claude.use("sample"); P.sample = sample;
@@ -869,6 +900,7 @@ function scoreCard(c, a){
   if (t.includes("drw") && a.gaps.draw) add(3, "Fills a gap: little card draw");
   if (t.includes("front")) add(act==1?6:act==3?-4:0, act==1?"Act 1 rewards upfront damage":"Falls off late");
   if (t.includes("aoe") && act>=2 && !a.gaps.aoe) add(2, "Act 2+ has more multi-enemy fights");
+  if (typeof mineAdjust==="function") mineAdjust(c, add); // your own runs with this card
   let s = 50 + R.reduce((p,x)=>p+x[0],0);
   const lean = S.asc>=7 ? 22 : 25;
   if (a.size>=lean && s<62){ add(-5, `Your deck is ${a.size} cards, so filler dilutes it`); s-=5; }
@@ -928,6 +960,7 @@ function scoreRelic(r, a){
   if (A>=1 && /Elite/.test(t)) add(3, "About 60% more Elites (A1)");
   if (A>=2 && /[Hh]eal/.test(t)) add(2, "Ancients heal less (A2)");
   if (A>=4 && /procure|Potion slot/i.test(t)) add(/Potion slot/i.test(t)?4:-1, /Potion slot/i.test(t)?"Gives back the slot A4 takes":"One fewer potion slot (A4)");
+  if (typeof mineAdjust==="function") mineAdjust(r, add); // your own runs with this relic
   return {s:Math.round(50 + R.reduce((p,x)=>p+x[0],0)), R, est:r.d==null};
 }
 function scorePotion(p, a){
@@ -1576,15 +1609,21 @@ function renderShop(a){
   lastPlan = best;
 }
 function renderHistory(){
-  const H = historyList();
-  $("hStore").textContent = P.dbHistory ? "Saved to your account, so it follows you across devices." : "Saved in this browser only.";
-  if (!H.length){ $("hStats").innerHTML = ""; $("hList").innerHTML = '<div class="empty">No runs logged yet. Use “Finish run” in the Advisor when a run ends.</div>'; return; }
+  if (EXE && typeof loadMine==="function" && !MINE.runs && !MINE.loading) loadMine().then(()=>{ if (S.view==="history") renderHistory(); });
+  const all = typeof mergedHistory==="function" ? mergedHistory() : historyList();
+  const H = all.filter(h=>!h.abandoned), nAb = all.length - H.length, nGame = all.filter(h=>h.fromGame).length;
+  $("hStore").textContent = nGame ? `From the game's own run history on this PC (${nGame} runs${nAb?`, ${nAb} abandoned and left out of the numbers`:""}), updated by itself after every run.` : P.dbHistory ? "Saved to your account, so it follows you across devices." : EXE && MINE.loading ? "Reading your runs from the game…" : "Saved in this browser only.";
+  if (!H.length){ $("hStats").innerHTML = ""; $("hList").innerHTML = `<div class="empty">${EXE ? (MINE.loading ? "Reading your runs from the game…" : "No finished runs found in the game's history yet.") : "No runs logged yet. Use “Finish run” in the Advisor when a run ends."}</div>`; return; }
   const by = (key) => { const m={}; for (const h of H){ const k=h[key]||"—"; m[k] ||= {w:0,n:0}; m[k].n++; if (h.result==="win") m[k].w++; } return m; };
   const tbl = (m, label) => `<table><caption>${label}</caption><thead><tr><th scope="col">${label==="By character"?"Character":"Engine"}</th><th scope="col">Runs</th><th scope="col">Wins</th><th scope="col">Win rate</th></tr></thead><tbody>${Object.entries(m).sort((a,b)=>b[1].n-a[1].n).map(([k,v])=>`<tr><td>${esc(k)}</td><td>${v.n}</td><td>${v.w}</td><td>${Math.round(v.w/v.n*100)}%</td></tr>`).join("")}</tbody></table>`;
   const wins = H.filter(h=>h.result==="win").length;
   const last = H.slice(0, 10).map(h=>`<i class="form ${h.result==="win"?"w":"l"}" title="${esc(new Date(h.date).toLocaleDateString())}: ${esc(h.clsLabel||"")} ${h.result==="win"?"won":"lost"}"></i>`).join("");
   $("hStats").innerHTML = `<p class="verdict-line">${wins} wins in ${H.length} runs (${Math.round(wins/H.length*100)}%). <span class="formrow" aria-label="Last ${Math.min(10,H.length)} runs, newest first">${last}</span></p><div class="hgrid">${tbl(by("clsLabel"),"By character")}${tbl(by("engine"),"By engine")}</div>`;
-  $("hList").innerHTML = `<table><thead><tr><th scope="col">Date</th><th scope="col">Character</th><th scope="col">Result</th><th scope="col">Reached</th><th scope="col">Engine</th><th scope="col">Asc.</th><th scope="col">Key cards</th><th scope="col"><span class="sr">Delete</span></th></tr></thead><tbody>${H.map(h=>`<tr><td>${esc(new Date(h.date).toLocaleDateString())}</td><td>${esc(h.clsLabel)}${h.coop?" (co-op)":""}</td><td class="${h.result==="win"?"pos":"neg"}">${h.result==="win"?"Win":"Loss"}</td><td>Act ${esc(h.act)}</td><td>${esc(h.engine)}</td><td>${esc(h.asc)}</td><td class="small">${esc((h.cards||[]).slice(0,6).join(", "))}</td><td><button class="mini" type="button" data-hdel="${esc(h.date)}" aria-label="Delete this run">✕</button></td></tr>`).join("")}</tbody></table>`;
+  // solo vs co-op, and your record against each boss (from the game's history)
+  const modes = H.reduce((m,h)=>{ const k = h.coop ? "Co-op" : "Solo"; m[k] ||= {w:0,n:0}; m[k].n++; if (h.result==="win") m[k].w++; return m; }, {});
+  const bossRows = MINE?.stats ? Object.entries(MINE.stats.boss).filter(([,e])=>e.n>=2).sort((a,b)=>(b[1].lost/b[1].n)-(a[1].lost/a[1].n) || b[1].n-a[1].n).slice(0,10) : [];
+  $("hStats").insertAdjacentHTML("beforeend", `<div class="hgrid">${tbl(modes, "By mode").replace(">Engine<", ">Mode<")}${bossRows.length ? `<table><caption>Bosses</caption><thead><tr><th scope="col">Boss</th><th scope="col">Fights</th><th scope="col">Beaten</th><th scope="col">Lost to</th></tr></thead><tbody>${bossRows.map(([k,e])=>`<tr><td>${esc(niceEnc(k))}</td><td>${e.n}</td><td>${e.beat}</td><td class="${e.lost?"neg":""}">${e.lost}</td></tr>`).join("")}</tbody></table>` : ""}</div>`);
+  $("hList").innerHTML = `<table><thead><tr><th scope="col">Date</th><th scope="col">Character</th><th scope="col">Result</th><th scope="col">Reached</th><th scope="col">Engine</th><th scope="col">Asc.</th><th scope="col">Key cards</th><th scope="col"><span class="sr">Delete</span></th></tr></thead><tbody>${all.map(h=>`<tr${h.abandoned?' class="muted"':""}><td>${esc(new Date(h.date).toLocaleDateString())}</td><td>${esc(h.clsLabel)}${h.coop?" (co-op)":""}</td><td class="${h.abandoned?"":h.result==="win"?"pos":"neg"}">${h.abandoned?"Abandoned":h.result==="win"?"Win":"Loss"}${h.killedBy&&h.result!=="win"&&!h.abandoned?`<div class="small muted">${esc(h.killedBy)}</div>`:""}</td><td>Act ${esc(h.act)}${h.floor?` · floor ${esc(h.floor)}`:""}</td><td>${esc(h.engine)}</td><td>${esc(h.asc)}</td><td class="small">${esc((h.cards||[]).slice(0,6).join(", "))}</td><td>${h.fromGame?"":`<button class="mini" type="button" data-hdel="${esc(h.date)}" aria-label="Delete this run">✕</button>`}</td></tr>`).join("")}</tbody></table>`;
 }
 function render(){
   if (OVERLAY){ S.view = "advisor"; S.ui.mtab = "advice"; }
@@ -1661,6 +1700,7 @@ const gameText = d => { let t = String(d||"").replace(/\[\/?[a-z]+[^\]]*\]/gi,""
   do { prev = t; t = t.replace(/\{([^{}]*)\}/g, (m,c) => !c.includes(":") ? "X" : c.includes("|") ? c.slice(c.lastIndexOf("|")+1) : "X"); } while (t !== prev);
   return t.replace(/\s+/g," ").trim(); };
 const GAME_TEXT = {cards:{}};
+const evTextKeyApp = n => String(n||"").toUpperCase().replace(/^EVENT\./,"").replace(/[^A-Z0-9]/g,"").replace(/^THE/,"");
 async function loadGameText(tries=0){
   if (!EXE) return;
   let g; try { const r = await fetch("/api/gametext", {headers:{"X-Advisor-Token": EXE.token}}); if (!r.ok) throw 0; g = await r.json(); }
@@ -1679,6 +1719,14 @@ async function loadGameText(tries=0){
   }
   // card text for cards the advisor doesn't rate (curses, statuses, event cards)
   for (const [id,v] of Object.entries(g.cards||{})) if (v.t && !skip(v.t)) GAME_TEXT.cards[id] = {name:v.t, text:gameText(v.d)};
+  // events: title and first-page options, keyed like the event ids in saves ("THIS_OR_THAT" / "This or That?")
+  GAME_TEXT.events = {};
+  for (const [id,v] of Object.entries(g.events||{})){
+    if (!v.t || /^(Deprecated|Mock) |^Locked$|^Proceed$/.test(v.t)) continue;
+    const opts = Object.keys(v).filter(k=>k.endsWith(".title")).map(k=>({t: gameText(v[k]), d: gameText(v[k.replace(/\.title$/,".description")]||"")})).filter(o=>o.t && o.t!=="Locked");
+    const e = {name: v.t.replace(/\s+snoitcelfeR$/,""), opts};
+    GAME_TEXT.events[evTextKeyApp(id)] = e; GAME_TEXT.events[evTextKeyApp(v.t)] = e;
+  }
   GAME_TEXT.loaded = true; GAME_TEXT.added = added;
   // after a game update: say once what's new that the advisor has no ratings for yet
   const all = [...Object.keys(g.relics||{}).map(k=>"R."+k), ...Object.keys(g.potions||{}).map(k=>"P."+k), ...Object.keys(g.cards||{}).map(k=>"C."+k)];
@@ -2328,7 +2376,11 @@ document.addEventListener("click", e=>{
 document.addEventListener("change", e=>{
   const t = e.target, R = run();
   if (t.id==="themeSel"){ S.ui.theme = t.value; document.documentElement.dataset.theme = t.value; save(); return; }
-  if (t.dataset?.engine!=null){ const v = t.value; if (v==="ocr") run().combatNow = null; exeApi("/api/engine", {engine:v}).then(()=>exeRefresh()).then(()=>{ render(); if (OVERLAY) renderOverlayBar(); toast(v==="ocr" ? "Screens are now read with Windows' text recognition" : "Screens are now read with Claude"); }).catch(err=>toast(err.message)); return; }
+  if (t.dataset?.engine!=null){ const v = t.value; if (v==="ocr") run().combatNow = null;
+    S.ui.hybrid = v==="hybrid"; save();
+    const eng = v==="hybrid" ? (P.exe?.ccPath ? "claude-code" : "api") : v;
+    exeApi("/api/engine", {engine:eng}).then(()=>exeRefresh()).then(()=>{ render(); if (OVERLAY) renderOverlayBar();
+      toast(v==="ocr" ? "Screens are now read with Windows' text recognition" : v==="hybrid" ? "Hybrid: Windows reads first, Claude only when needed" : "Screens are now read with Claude"); }).catch(err=>toast(err.message)); return; }
   if (t.dataset?.ovlcompact!=null){ S.ui.ovlCompact = t.checked; save(); applyOvlLook(); return; }
   if (t.dataset?.ovlwhy!=null){ S.ui.why = t.checked; render(); return; }
   if (t.dataset?.autoread!=null){ exeApi("/api/ovl", {autoRead: t.checked}).then(j=>{ if (P.exe) P.exe.autoRead = j.autoRead; }).catch(err=>toast(err.message)); return; }

@@ -2,6 +2,22 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.31
+- **Sharper Windows reader:** when a reading comes back thin (screen not recognized, cards, prices or event options missing), the screen is read a second time, cut into enlarged, higher-contrast tiles, and the better reading is kept. Complete readings stay as fast as before.
+- **Look-alike letters forgiven:** misreads like "Acrobatlcs", "Footvvork" or "Survlvor" now snap to the right card; very short names still have to be exact, and a read that's equally close to two names is left unread rather than guessed. Prices like "1O5" or "©75" read as numbers.
+- **Events from the game's own text** are recognized even when my notes don't have them.
+- **Layout-aware rewards and shops:** card rewards keep only the row of titles (a card named inside a description is ignored), and shop prices go to the closest card first, so neighbours can't swap prices.
+
+## v1.30
+- **Hybrid screen reading (new default with Claude):** Windows' free text reading goes first and handles card rewards, events, Ancients, rest sites and fights without combat tips instantly; Claude is only asked for shops, chests, combat tips and anything unclear. Faster, and far less of your Claude plan. Pick it under Screen reading.
+- **History fills itself** from the game's own run history on this PC and refreshes after every run: wins, losses (and what killed you), floor reached, deck. Abandoned runs are shown but left out of the numbers. New tables: solo vs co-op, and your record against each boss.
+- **Your own win rates in the advice:** cards and relics show how your runs with them went ("won 5 of 11, 45% vs your usual 34%") and nudge the score a little (needs 3+ runs).
+- **Boss prep:** the Map tab (and the overlay, when the boss is next) shows your record against the act's boss and the cards your winning decks with this character had against it.
+- **Potion reminders:** when an elite or the boss is next, the overlay says which of your potions suits it.
+- **Event options from the game's own text** for options my notes don't cover (offers that change each time).
+- **The mod option is gone:** the advisor no longer carries or installs Spire Advisor Link. If it's still installed, Status offers to remove it. Everything works from your normal saves.
+- **Status never comes up blank:** it shows "Checking…", gives up on a slow check, and reports problems instead.
+
 ## v1.29
 - **Spire Advisor Link, our own read-only game mod.** Install it from More → Status. It tells the advisor exactly what's on screen (hand, energy, enemies and intents, rewards, shops, map) so nothing has to be read from the screen. It can't play or click anything, answers only this PC, and doesn't affect gameplay (co-op partners don't need it). Built from STS2MCP's state code (MIT) with every action removed. Note: the game keeps modded saves separate from your normal saves.
 - **Free turn planner:** with the game link and Windows reading, combat tips work without Claude (take kills, Block only what's coming, then damage), updating after every card you play.

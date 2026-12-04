@@ -298,7 +298,7 @@ function renderRoute(a){
   if (!M && (S.live?.guest || EXL?.guest)){ const r = EXL?.relay; empty("Only the host's game has the map", r ? (r.state==="error" ? `The co-op link has a problem: ${r.err}` : "You're linked. The map shows up as soon as the host's advisor sends the run (it sends after each room). The host needs the same version, with the link turned on.") : "In co-op only the host's PC saves the run, map included. Link your advisors (More → Co-op link) and the host's advisor sends it to you after every room."); $("rFeelAuto").textContent = "Auto"; return; }
   if (!M){ empty("Load your save to plan a route", "Your save file holds the whole map for the act you're in. Load current_run.save and the advisor ranks every path to the boss for your HP, Gold and deck."); $("rFeelAuto").textContent = "Auto"; return; }
   $("mapTitle").textContent = `Act ${M.act}: ${niceId(M.actId)}`;
-  $("mapMeta").textContent = M.bossId ? `Boss: ${niceId(M.bossId)}${M.boss2?` and ${niceId(M.boss2)}`:""}` : "";
+  $("mapMeta").textContent = M.bossId ? `Boss: ${niceId(M.bossId)}${M.boss2?` and ${niceId(M.boss2)}`:""}${typeof bossLine==="function" && bossLine(M.bossId) ? ` · ${bossLine(M.bossId)}` : ""}` : "";
   $("mapLegend").innerHTML = legendHTML();
   const mins = Math.round((Date.now()-(M.loadedAt||Date.now()))/60000);
   $("rFresh").textContent = `Map read from your save ${mins<1?"just now":mins<60?mins+" min ago":"earlier"}. Load it again after each room and the plan updates.`;
@@ -346,6 +346,21 @@ function renderRoute(a){
     </ul><p class="small muted" style="margin:4px 0 0">Read from your save. A ? room can still turn into a fight or shop. Event values now count toward route scores.</p>`;
   } else $("rPeekBox").innerHTML = `<p class="small muted" style="margin:0">Your save also knows which fight, elite and event come next. Turn on Peek ahead to see them and plan around the next event.</p>`;
   $("rNote").textContent = `How this works: fight damage scales with the act, your Ascension and how strong your deck looks${S.ui.rFeel==="auto"||!S.ui.rFeel?` (Auto reads it as ${feelLabel(C.auto)})`:""}. Elites are worth a relic but cost HP, shops are worth more the more Gold you carry, and rest sites heal when you need it. These are my estimates, not win-rate data.`;
+}
+
+// ---------- event options from the game's own text (read from its files on this PC) ----------
+const evTextKey = n => String(n||"").toUpperCase().replace(/^EVENT\./,"").replace(/[^A-Z0-9]/g,"").replace(/^THE/,"");
+function gameEvent(idOrName){
+  const E = typeof GAME_TEXT!=="undefined" ? GAME_TEXT.events : null; if (!E) return null;
+  const k = evTextKey(idOrName); return E[k] || null;
+}
+// options the game lists that my notes don't cover (offers that change each time, newer options)
+function gameEventExtras(idOrName, known, all){
+  const g = gameEvent(idOrName); if (!g) return "";
+  const kn = known.map(evTextKey);
+  const extra = g.opts.filter(o=>all || !kn.some(k=>k && (k.includes(evTextKey(o.t)) || evTextKey(o.t).includes(k))));
+  if (!extra.length) return "";
+  return `${all ? "" : `<p class="small keep-note" style="margin:8px 0 2px">Other options the game can show here (no notes on them yet):</p>`}<ul class="choices gameopts">${extra.map(o=>`<li><b>${esc(o.t)}</b> <span class="muted">${esc(o.d)}</span></li>`).join("")}</ul>`;
 }
 
 // ---------- room help in the Advisor ----------
@@ -422,9 +437,11 @@ function renderRoomNow(a){
           ${s.blocked?`<div class="small neg">${esc(s.blocked)}</div>`:s.c.spec.length?`<div class="small muted">${s.out.map(([v,w])=>outTxt(v,w)).join(" · ")}</div>`:""}
           ${s.ench && !s.blocked && typeof enchantNote==="function" ? enchantNote(s.ench) : ""}
           ${!s.blocked && typeof pickNote==="function" ? pickNote(s.c.spec, a, e.name, s.c.t) : ""}
-          ${s.blocked?"":`<button class="mini" type="button" data-chose="${esc(e.name)}" data-ci="${e.choices.indexOf(s.c)}">I chose this</button>`}</li>`).join("")}</ol>`;
+          ${s.blocked?"":`<button class="mini" type="button" data-chose="${esc(e.name)}" data-ci="${e.choices.indexOf(s.c)}">I chose this</button>`}</li>`).join("")}</ol>${gameEventExtras(e.name, e.choices.map(c=>c.t))}`;
     } else if (ev.opts?.length){
       body = `<p class="small muted" style="margin:6px 0">This one isn't in my event notes, so here's what the screenshot shows.</p><ol class="choices">${ev.opts.map(o=>`<li${o.locked?' class="blocked"':""}><b>${esc(o.t)}</b> <span class="muted">${esc(o.e)}</span></li>`).join("")}</ol>`;
+    } else if (gameEvent(ev.id || ev.name)){
+      body = `<p class="small keep-note" style="margin:6px 0">This one isn't in my event notes yet. Its options, from the game's own text:</p>${gameEventExtras(ev.id || ev.name, [], true)}`;
     } else {
       body = `<p class="small muted" style="margin:6px 0">This one isn't in my event notes yet. ${P.sample?"Read a screenshot of it and I'll ask Claude.":"Send a screenshot of it to Claude in chat for a pick."}</p>`;
     }
@@ -460,7 +477,9 @@ function renderRoomNow(a){
   let n = "";
   if (M && M.act===R.act && !html){
     const plan = planRoutes(M, a);
-    if (plan.list.length){ const nx = plan.best.p[0]; n = `<span><b>Map:</b> next, the ${esc(TYPE_NAME[M.pts[nx].t].toLowerCase())} on ${esc(directionTo(M, plan.cur, nx))}.</span><button class="mini" type="button" data-view="route">Open route</button>`; }
+    if (plan.list.length){ const nx = plan.best.p[0], nt = M.pts[nx].t;
+      const extra = [typeof potionHint==="function" ? potionHint(nt) : "", nt==="B" && typeof bossLine==="function" ? bossLine(M.bossId) : ""].filter(Boolean);
+      n = `<span><b>Map:</b> next, the ${esc(TYPE_NAME[nt].toLowerCase())} on ${esc(directionTo(M, plan.cur, nx))}.${extra.length ? `<span class="small keep-note" style="display:block;margin-top:2px">${esc(extra.join(" "))}</span>` : ""}</span><button class="mini" type="button" data-view="route">Open route</button>`; }
   }
   nudge.hidden = !n; nudge.innerHTML = n;
   $("advice").classList.toggle("empty", !html && !n && $("advice").classList.contains("nooffers") && !$("advice").classList.contains("runover"));
