@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.35";
+const APP_VERSION = "1.36";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -198,6 +198,10 @@ function exeLiveApply(j, first){
     if (j.room==="Merchant") setTimeout(()=>watchShop(), 0); }
   if ((j.room||"")==="Merchant" && EXL.room!=="Merchant"){ EXL.shopAuto = true; EXL.shopTries = 0; } else if ((j.room||"")!=="Merchant") EXL.shopAuto = false;
   EXL.room = j.room||""; EXL.enc = j.enc||""; EXL.logOK = !!j.log; EXL.neow = !!j.neow;
+  // your latest card reward settled in the game (card taken, skipped, or moved on): clear its cards
+  { const id = rwMe(j), open = j.rwOpen?.[id]||0, done = j.rwDone?.[id]||0, was = EXL.rwDone;
+    EXL.rwOpenN = open; EXL.rwDoneN = done; EXL.rwDone = done;
+    if (!first && was!=null && done > was){ const R = run(); if (R.offers.some(id=>BY[id] && !BY[id].relic && !BY[id].potion)){ R.offers = []; R.offerUpg = {}; R.offersFromSave = false; save(); render(); } } }
   if (!first && P.exe && j.engine!=null && j.engine !== (P.exe.pref||"")) exeRefresh(); // changed in another window
   if (first) EXL.shotSeen = j.shot||0; // don't re-read a capture from before this window opened
   else if ((j.shot||0) > (EXL.shotSeen||0)){ EXL.shotSeen = j.shot; EXL.readWhy = j.shotWhy || EXL.retryWhy || ""; EXL.retryWhy = ""; exeTakeShot(j.shot, OVERLAY ? 0 : 600); }
@@ -373,6 +377,9 @@ function renderParty(){
       <div class="small" style="margin-top:4px"><span class="muted">Relics:</span> ${(t.r.relics||[]).filter(id=>BY[id]).length ? t.r.relics.filter(id=>BY[id]).map(id=>`<button type="button" class="tiplink" data-tip="${esc(id)}">${esc(BY[id].name)}</button>`).join(", ") : (t.src==="log"?"none seen yet":"starter only")}</div>
       ${coop.length?`<div class="small" style="margin-top:4px"><span class="muted">Co-op cards:</span> ${coop.map(esc).join(", ")}</div>`:""}</article>`; }).join("");
 }
+// Which player in the log is you: the only one in solo, your network id in co-op.
+function rwMe(j){ const ks = Object.keys(j.rwOpen||{}); if (ks.length<=1) return ks[0]; const me = ks.find(k=>sameId(k, S.ui.netId)); return me ?? ks[0]; }
+const rwSettled = () => (EXL.rwOpenN||0) > 0 && (EXL.rwDoneN||0) >= (EXL.rwOpenN||0);
 // A change the game logged between save writes: rewards, potions, card picks.
 function applyLiveEvent(e){
   const R = run(), guest = !!S.live?.guest, mine = guest ? sameId(e.p, S.ui.netId) : (!lastSave || lastSave.players.length<2 || sameId(e.p, S.ui.netId));
@@ -2227,7 +2234,7 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
   } catch(e){ console.error(e); } }
   SHOT.busy = false; clearInterval(SHOT.timer);
   // an automatic card-reward read that came before the cards were on screen: look again
-  if (res && EXE && EXL.readWhy==="reward" && !(res.screen==="card_reward" && res.items?.length)){
+  if (res && EXE && EXL.readWhy==="reward" && !rwSettled() && !(res.screen==="card_reward" && res.items?.length)){
     EXL.rwTries = (EXL.rwTries||0) + 1;
     if (EXL.rwTries <= 2){ shotStatus("Waiting for the cards…"); setTimeout(()=>{ EXL.retryWhy = "reward"; exeCapture(); }, 1500); return; }
   }
@@ -2250,7 +2257,7 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
   }
   if (res && EXE) EXL.lastRead = {at: Date.now(), screen: res.screen, items: res.items, gold: res.gold, hp: res.hp, removal: res.removal_price, event: res.event, why: EXL.readWhy||"", engine: P.exe?.engine||"", cls: S.cls, ocr: res.ocr ? OCR.last : null};
   // a card reward read that finished after you'd already taken a card (or moved on): don't put the offers back
-  if (res && ["card_reward","rewards"].includes(res.screen) && Math.max(EXL.cardTookAt||0, EXL.voteAt||0) > SHOT.t0 - 1500){ shotStatus(""); render(); return; }
+  if (res && ["card_reward","rewards"].includes(res.screen) && (Math.max(EXL.cardTookAt||0, EXL.voteAt||0) > SHOT.t0 - 1500 || (EXL.readWhy==="reward" && rwSettled()))){ shotStatus(""); render(); return; }
   if (res){ shotStatus(""); applyShot(res); return; }
   const c = lastErr?.code;
   shotStatus(c==="cancelled" ? "Stopped." : c==="rate_limited" ? (EXE && lastErr?.message ? lastErr.message : "Too many requests right now. Try again in a minute.")

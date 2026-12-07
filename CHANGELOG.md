@@ -2,6 +2,9 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.36
+- **Taking a card always clears the reward:** the advisor now counts each card reward you open in the game log and each one that's settled (card taken, skipped, or you moved on to the map), per player. When a reward settles, its cards clear from the overlay, and a screen read of it that finishes late is thrown away instead of putting the cards back.
+
 ## v1.35
 - **Skips far less often:** the Skip line was still set for the old scoring and would have skipped about 61% of card rewards (you skip about 31%). It's now set from your runs (about 20%), and asks for a better card once your deck is 22+ cards. Good/Pass labels moved with it.
 - **Starting a build counts:** before your deck has a build, a piece of one (like Blade Dance for Shivs) gets credit as a way to start it, mostly in Act 1.

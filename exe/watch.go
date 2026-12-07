@@ -68,8 +68,10 @@ var lv = struct {
 	runEv    []liveEvent // every player event since the run began (or since this log began)
 	gen      int64
 	lastLoc  string
-	roomsRun int  // rooms entered since the run began
-	actStart bool // moved to the next act: its first room is the act's Ancient
+	roomsRun int            // rooms entered since the run began
+	rwOpen   map[string]int // card rewards opened, per player
+	rwDone   map[string]int // ...and how many of those were settled (a card taken, skipped, or the room left)
+	actStart bool           // moved to the next act: its first room is the act's Ancient
 	// combat tips: when the player's turn starts
 	lastMove   time.Time // enemies acting
 	turnAsk    time.Time // last turn-start capture
@@ -196,9 +198,11 @@ func parseLogLine(line string) bool {
 		m := reRest.FindStringSubmatch(line)
 		return add(liveEvent{K: "rest", P: m[1], X: m[2]})
 	case reVote.MatchString(line): // you've left this room (whatever was left of its rewards is skipped)
+		rwSettle(reVote.FindStringSubmatch(line)[1])
 		return add(liveEvent{K: "vote", P: reVote.FindStringSubmatch(line)[1]})
 	case reSkipRw.MatchString(line): // you left rewards behind (skipped the card)
 		m := reSkipRw.FindStringSubmatch(line)
+		rwSettle(m[1])
 		return add(liveEvent{K: "skip", P: m[1]})
 	case reGold.MatchString(line):
 		m := reGold.FindStringSubmatch(line)
@@ -206,9 +210,16 @@ func parseLogLine(line string) bool {
 		return add(liveEvent{K: "gold", P: m[1], N: n})
 	case reObtain.MatchString(line):
 		m := reObtain.FindStringSubmatch(line)
+		if m[3] == "card" && strings.HasPrefix(m[2], "CARD.") {
+			rwSettle(m[1])
+		}
 		return add(liveEvent{K: "obtain", P: m[1], X: m[2]})
 	case reCardRw.MatchString(line):
 		m := reCardRw.FindStringSubmatch(line)
+		if lv.rwOpen == nil {
+			lv.rwOpen, lv.rwDone = map[string]int{}, map[string]int{}
+		}
+		lv.rwOpen[m[1]]++
 		return add(liveEvent{K: "cardreward", P: m[1]})
 	case rePotUse.MatchString(line):
 		m := rePotUse.FindStringSubmatch(line)
@@ -260,6 +271,15 @@ func parseLogLine(line string) bool {
 		return add(liveEvent{K: "runend"})
 	}
 	return false
+}
+
+// The player's latest card reward is settled: a card was taken, it was skipped, or they moved on.
+// A screen read of that reward that finishes afterwards must not put its cards back. (callers hold lv's lock)
+func rwSettle(p string) {
+	if lv.rwOpen == nil {
+		lv.rwOpen, lv.rwDone = map[string]int{}, map[string]int{}
+	}
+	lv.rwDone[p] = lv.rwOpen[p]
 }
 
 // At Neow: the first room of a run that began in this log, and it's an event room.
@@ -475,7 +495,7 @@ func handleLive(w http.ResponseWriter, r *http.Request) {
 		lv.Lock()
 	}
 	out := map[string]any{"seq": lv.seq, "sid": lv.sid, "none": lv.none, "mtime": lv.mtime, "steamId": lv.steamID,
-		"events": lv.pending, "neow": atNeow(), "engine": enginePref(), "room": lv.room, "enc": lv.enc, "log": lv.logOK, "shot": lv.shotID, "shotWhy": lv.shotWhy, "shotErr": lv.shotErr}
+		"events": lv.pending, "neow": atNeow(), "engine": enginePref(), "room": lv.room, "enc": lv.enc, "log": lv.logOK, "shot": lv.shotID, "shotWhy": lv.shotWhy, "shotErr": lv.shotErr, "rwOpen": lv.rwOpen, "rwDone": lv.rwDone}
 	if lv.pending == nil {
 		out["events"] = []liveEvent{}
 	}
