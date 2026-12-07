@@ -2,6 +2,12 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.35
+- **Skips far less often:** the Skip line was still set for the old scoring and would have skipped about 61% of card rewards (you skip about 31%). It's now set from your runs (about 20%), and asks for a better card once your deck is 22+ cards. Good/Pass labels moved with it.
+- **Starting a build counts:** before your deck has a build, a piece of one (like Blade Dance for Shivs) gets credit as a way to start it, mostly in Act 1.
+- **Starting cards don't pick your build:** Survivor no longer makes it think you're leaning Discard.
+- Wording: Powers in Act 1 say "take a while to pay off", not "late for a new Power".
+
 ## v1.34
 - **Card scoring learned from your own runs:** every card reward from your 160 past runs was replayed through the advisor. How much each kind of reason counts (fits your build, fills a gap, off your plan...) is now set by what your winning runs actually picked. On runs it didn't learn from, it matches your winning picks 51% of the time (was 44%) and agrees 8 points more with picks that won than lost (was 3; 0 in v1.32).
 - **All characters:** Ironclad's builds now include self-damage (Rupture, Bloodletting, Hemokinesis, Inferno, Crimson Mantle) and Vulnerable key cards. Ironclad went from agreeing more with losing picks to agreeing more with winning ones. Defect is still behind (too few runs to learn from yet).

@@ -19,7 +19,7 @@ const res=await p.evaluate(D=>{
     if (opts.some(x=>!x)) continue;
     const sc=opts.map(c=>{ try { return scoreCard(c,a).s; } catch(e){ return -999; } });
     const best=sc.indexOf(Math.max(...sc)); const pi=d.picked ? d.offered.indexOf(d.picked) : -1;
-    rows.push({win:d.win, act:d.act, cls:d.char, skip:pi<0, agree: pi>=0 && best===pi, rank: pi>=0 ? sc.filter(v=>v>sc[pi]).length : null, n:sc.length, top: Math.max(...sc), lead:a.lead});
+    rows.push({size:a.size, best:Math.max(...sc), win:d.win, act:d.act, cls:d.char, skip:pi<0, agree: pi>=0 && best===pi, rank: pi>=0 ? sc.filter(v=>v>sc[pi]).length : null, n:sc.length, top: Math.max(...sc), lead:a.lead});
   }
   Object.assign(S, keep); return rows; }, D);
 const pct=(xs,f)=>xs.length?Math.round(100*xs.filter(f).length/xs.length):0;
@@ -30,4 +30,7 @@ console.log(line("all", picked));
 for (const a of [1,2,3]) console.log(line("act "+a, picked.filter(r=>r.act===a)));
 for (const c of ["silent","ironclad","defect","regent","necrobinder"]) console.log(line(c, picked.filter(r=>r.cls===c)));
 console.log("lift (wins - losses):", pct(W,r=>r.agree)-pct(L,r=>r.agree), " chance level:", Math.round(100*picked.reduce((s,r)=>s+1/r.n,0)/picked.length)+"%");
+// skip: the advisor says skip when its best option scores under T
+for (const [lab,f] of [['50',r=>50],['50/+2 at 22+',r=>r.size>=22?52:50],['50/+3 at 20+',r=>r.size>=20?53:50],['49/+4 at 22+',r=>r.size>=22?53:49],['48 + size/4',r=>45+r.size/4]]){ const T=null; const ag=xs=>pct(xs, r=>(r.best<f(r))===r.skip); const sk=xs=>pct(xs,r=>r.best<f(r));
+  console.log(`skip rule ${lab}: matches your take/skip  wins ${ag(res.filter(r=>r.win))}%  losses ${ag(res.filter(r=>!r.win))}%   advisor skips ${sk(res)}% (you skipped ${pct(res,r=>r.skip)}%)`); }
 if (errs.length) console.log("ERR", errs.slice(0,3)); await b.close(); })();

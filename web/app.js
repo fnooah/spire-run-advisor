@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.34";
+const APP_VERSION = "1.35";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -789,7 +789,8 @@ function analyzeRun(R, cls){
     if (type==="Attack") a.atk+=n;
   };
   for (const [id,n] of Object.entries(R.deck||{})){ const c = BY[id] || BY["C:"+id]; if (!c) continue; a.size += n; addTags(c.tags, n, c.type, c.cost); }
-  for (const c of CARDS[cls].filter(c=>c.starter)) { if (!(R.deck||{})[c.id]) { a.size+=1; addTags(c.tags,1,c.type,c.cost); if (c.type==="Attack") a.atk-=1; } }
+  // starter cards count for Block, draw and so on, but don't point at a build (every deck has Survivor)
+  for (const c of CARDS[cls].filter(c=>c.starter)) { if (!(R.deck||{})[c.id]) { a.size+=1; addTags(c.tags.filter(t=>!/^[+*]/.test(t)),1,c.type,c.cost); if (c.type==="Attack") a.atk-=1; } }
   for (const rid of R.relics||[]){ const r = BY[rid]; if (!r) continue;
     for (const t of r.tags){ const k=t.slice(1); if (t[0]==="+"&&k in a.gen) a.gen[k]+=1.5; if (t[0]==="*"&&k in a.pay) a.pay[k]+=1; } }
   // which of your cards make up each engine (named in the advice), and the cards that define one
@@ -920,6 +921,8 @@ function scoreCard(c, a){
     const names = xs => xs.length ? ` (${[...new Set(xs)].slice(0,3).join(", ")}${new Set(xs).size>3?"…":""})` : "";
     if (isGen && a.pay[k]>0) add(Math.round(Math.min(a.pay[k],3)*6*sideW), `Feeds your ${label} payoffs${names(a.by[k].pay)}`);
     // the lead engine's own pieces: more of the plan, even before it has payoffs
+    // no build yet: a piece of one is a way to start it (strongest early, when there's time to build)
+    if (isGen && !a.lead && act<=2) add(act===1 ? 6 : 4, `More ${label}: could start a ${label} build`);
     if (isGen && lead) add(a.pay[k]>0 ? 3 : (commit ? 9 : 6), a.pay[k]>0 ? `More ${label} for your plan` : `More ${label}: your plan${names(a.by[k].gen)}`);
     if (isPay && !isGen){
       if (a.gen[k]>=2) add(Math.round(Math.min(a.gen[k],4)*5*(lead ? 1.3 : sideW)), `Cashes in your ${Math.round(a.gen[k])} ${label} sources${names(a.by[k].gen)}`);
@@ -976,7 +979,7 @@ function scoreCard(c, a){
   for (const [k, ok, why] of [["power", c.type==="Power", "Powers pay off in your winning runs"], ["attack", c.type==="Attack", "Your winning runs take fewer Attacks"],
     ["cost0", String(c.cost)==="0", "Free to play"], ["cost2p", /^[2-9]/.test(String(c.cost)), "Costs 2+, harder to fit in a turn"],
     ["act1power", act===1 && c.type==="Power", ""], ["act3power", act===3 && c.type==="Power", ""]]){
-    const v = Math.round(CARD_W[k]*10); if (ok && v) R.push([v, why || (v>0?"Good timing for a Power":"Late for a new Power")]); }
+    const v = Math.round(CARD_W[k]*10); if (ok && v) R.push([v, why || (k==="act1power" ? (v>0?"Powers pay off early":"Powers take a while to pay off in Act 1") : (v>0?"Still time for a Power":"Late for a new Power"))]); }
   // Your own win rate with the card is shown but no longer moves the score: tested on runs it didn't
   // learn from, it made the picks worse (a few runs per card is mostly luck).
   if (typeof mineAdjust==="function") mineAdjust(c, (v, why)=>{ if (why) R.push([0.0001, why]); });
@@ -986,7 +989,7 @@ function scoreCard(c, a){
 // Card scoring weights, fitted on every card reward in your past runs: which kinds of reasons the picks
 // in your winning runs followed (bt/fit4.py). On runs it didn't learn from, the advisor matches the
 // winning pick 51% of the time vs 44% before, and agrees 8 points more with picks that won than lost.
-const CARD_W = {"wr": 0.02, "copy": 0.5, "feeds": 0.43, "more": 0.81, "cash": 0.45, "nofeed": 0.2, "off": 0.55, "need": 0.65, "gapblk": 0.68, "gapaoe": 0.84, "gapdmg": 0.45, "gapscale": 1.07, "gapdraw": 0.75, "front": 0.35, "aoe2": 1.06, "dilute": 1.0, "team": 0.31, "other": 1.17, "power": 0.38, "skill": 0.04, "attack": -0.42, "cost0": 0.29, "cost2p": -0.23, "act1power": -0.07, "act3power": -0.12};
+const CARD_W = {"wr": 0.02, "copy": 0.5, "feeds": 0.45, "more": 0.62, "cash": 0.45, "nofeed": 0.18, "off": 0.56, "need": 0.65, "gapblk": 0.69, "gapaoe": 0.85, "gapdmg": 0.48, "gapscale": 1.06, "gapdraw": 0.75, "front": 0.37, "aoe2": 1.06, "dilute": 1.0, "team": 0.29, "other": 1.17, "power": 0.37, "skill": 0.04, "attack": -0.41, "cost0": 0.3, "cost2p": -0.22, "act1power": -0.06, "act3power": -0.12};
 const CARD_WHY = [["wr",/^Runs that take it|^No win-rate|^Online, Act/],["copy",/[Cc]opy|already have|second copy|Starter card/],["feeds",/^Feeds your/],["more",/^More /],["cash",/^Cashes in/],["nofeed",/^Nothing in your deck feeds/],["off",/^Off your/],
   ["need",/takes turns to kill|Spreads damage|need draw|light on Block for Act|low on HP/],["gapblk",/light on Block$/],["gapaoe",/no AoE yet/],["gapdmg",/need damage/],["gapscale",/doesn't scale/],["gapdraw",/little card draw/],["front",/upfront damage|Falls off late/],["aoe2",/multi-enemy/],
   ["team",/One for All|Blaze|Concoct|Underworld|Imitation|Midnight|Teammates|teammate|Hammer Time|Ignition|Cacophony|Flanking|Outrage|covering defense/]];
@@ -1063,7 +1066,10 @@ function scorePotion(p, a){
   return {s:Math.round(50 + R.reduce((q,x)=>q+x[0],0)), R, est:true};
 }
 const scoreAny = (x,a) => x.relic ? scoreRelic(x,a) : x.potion ? scorePotion(x,a) : scoreCard(x,a);
-const verdict = s => s>=70?["take","Take"]:s>=56?["ok","Good"]:["skip","Pass"];
+const skipBar = () => { const now = Date.now(); if (skipBar.at && now-skipBar.at < 500) return skipBar.v;
+  let v = 50; try { v = analyze().size >= 22 ? 53 : 49; } catch(e){} skipBar.at = now; skipBar.v = v; return v; };
+const verdict = s => s>=VERDICT_TAKE?["take","Take"]:s>=skipBar()?["ok","Good"]:["skip","Pass"];
+const VERDICT_TAKE = 60;
 
 // upgrade impact
 const nums = s => (s.match(/\d+/g)||[]).map(Number);
@@ -1495,7 +1501,9 @@ function renderOffers(a){
     return;
   }
   let best = items[0]; const cardsOnly = items.every(i=>!i.c.relic && !i.c.potion), relicsOnly = items.every(i=>i.c.relic);
-  const skip = (cardsOnly && best.s<56) || (relicsOnly && items.length===1 && best.s<42);
+  // skip when even the best card adds little; a bigger deck needs a better card to be worth it
+  // (thresholds checked on your past runs: the advisor skips about as often as a careful player)
+  const skip = (cardsOnly && best.s < skipBar()) || (relicsOnly && items.length===1 && best.s<42);
   const split = relicsOnly ? coopRelicSplit(items) : null;
   if (split) for (const it of items){ const x = split.fit.get(it.c.id); if (x) it.bestFor = x; }
   if (split){ const i = split.mine ? items.findIndex(it=>it.c===split.mine) : -1; if (i>0) items.unshift(items.splice(i,1)[0]); best = items[0]; }
