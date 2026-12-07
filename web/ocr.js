@@ -71,7 +71,10 @@ OCR.interpret = o => {
   // names of cards and relics anywhere on screen (not in the top bar)
   const body = lines.filter(l=>l.box[1] >= H*0.09);
   const hits = (map, extra) => { const seen = new Set(), out = [];
-    for (const l of body) for (const s of OCR.spans(l).sort((a,b)=>b.text.length-a.text.length)){ const x = OCR.find(map, s.text) || (extra && OCR.find(extra, s.text)); if (x && !seen.has(x.id)){ seen.add(x.id); out.push({x, box:s.box, plus:s.plus}); } }
+    for (const l of body) for (const s of OCR.spans(l).sort((a,b)=>b.text.length-a.text.length)){ const x = OCR.find(map, s.text) || (extra && OCR.find(extra, s.text)); if (x && !seen.has(x.id)){ seen.add(x.id);
+      // an upgraded title ends in "+", which Windows may read as "t", "4" or "*" stuck to the name
+      const k = OCR.norm(s.text), nk = OCR.norm(x.name), plus = s.plus || /[+*±]\s*$/.test(s.text) || (k.length===nk.length+1 && k.startsWith(nk.slice(0,-1)) && /[t4]$/i.test(s.text.trim()) && !/t$/i.test(x.name));
+      out.push({x, box:s.box, plus}); } }
     return titlesOnly(out); };
   // A card's name also turns up in other cards' descriptions ("Add a Shiv..."). Titles are in a
   // bigger font, so with 3+ names found, the ones much shorter than the tallest are dropped.
@@ -83,7 +86,9 @@ OCR.interpret = o => {
     return best.sort((a,b)=>a.box[0]-b.box[0]); };
   // prices stand alone under the goods ("24", "©145"): numbers inside card text ("Deal 15 damage") don't count
   const nums = body.filter(l=>OCR.num(l.text.replace(/\s+/g,""))!=null).flatMap(l=>l.words?.length ? l.words : [{text:l.text, box:l.box}])
-    .map(w=>({...w, n:OCR.num(w.text)})).filter(w=>w.n!=null && w.n>=10 && w.n<1000);
+    .map(w=>({...w, n:OCR.num(w.text)})).filter(w=>w.n!=null && w.n>=10 && w.n<1000)
+    // the same price read twice (the zoomed pass overlaps itself): keep one
+    .filter((w,i,all)=>!all.slice(0,i).some(v=>v.n===w.n && Math.abs(v.box[0]+v.box[2]/2-w.box[0]-w.box[2]/2) < W*0.02 && Math.abs(v.box[1]-w.box[1]) < H*0.02));
   if (/end turn/.test(low)) { res.screen = "combat"; return res; }
   if (/\blegend\b/.test(low) && /\bunknown\b/.test(low) && /\belite\b/.test(low)) { res.screen = "map"; return res; }
   if (/what shall i do|\bsmith\b/.test(low) && /\brest\b/.test(low)) { res.screen = "rest"; return res; }
@@ -111,7 +116,7 @@ OCR.interpret = o => {
     // A price with card text above it is a card whose title didn't read: name it from its text
     // (type, cost and description). Relics and potions have only an icon above their price.
     for (const n of nums.filter(v=>!used.has(v))){
-      const col = body.filter(l=>Math.abs(cx(l.box)-cx(n.box)) < W*0.06 && l.box[1] < n.box[1] && l.box[1] > n.box[1]-H*0.3 && !/^\d+$/.test(l.text.trim()));
+      const col = body.filter(l=>Math.abs(cx(l.box)-cx(n.box)) < W*0.06 && l.box[1] < n.box[1] && l.box[1] > n.box[1]-H*0.3 && !/^\d+$/.test(l.text.trim()) && OCR.num(l.text.replace(/\s+/g,""))==null && !/[@©®]\s*\d/.test(l.text));
       if (!col.some(l=>l.box[1]+l.box[3] > n.box[1]-H*0.12)) continue; // card text ends just above its price
       const words = col.map(l=>l.text).join(" ").split(/\s+/).filter(w=>/[a-z]{2,}/i.test(w));
       if (words.length < 3) continue;
@@ -119,7 +124,8 @@ OCR.interpret = o => {
       const text = `${/^\d$/.test(cost||"") ? cost+"-cost " : ""}${col.map(l=>l.text).join(" ")}`;
       const c = typeof cardFromText==="function" ? cardFromText(text) : null;
       if (c && res.items.some(i=>i.name===c.name)) continue;
-      used.add(n); res.items.push({name: c?.name || "", kind:"card", price:n.n, sure: !!c, icon: text.slice(0,90)});
+      if (!c) continue; // card text it can't place is left out rather than shown as a puzzle
+      used.add(n); res.items.push({name: c.name, kind:"card", price:n.n, sure: true, icon: text.slice(0,90)});
     }
     // what's left sits under relics (upper row) and potions (lower row)
     let rest = nums.filter(v=>!used.has(v));
@@ -154,10 +160,10 @@ function ocrSample(){
     const img = [].concat(opts.images||[])[0]; if (!img) throw {code:"image_type"};
     const b64 = await blobToB64(img);
     let o = await exeApi("/api/ocr", {image: b64}, opts.signal), res = OCR.interpret(o);
+    OCR.last = {plain: o, zoom: null}; // kept with "Save this read", to test the reader against your real screens
     // a thin reading (screen not known, names or prices missing, no HP): read it again enlarged
-    if (OCR.thin(res)){ try { const z = await exeApi("/api/ocr", {image: b64, zoom: true}, opts.signal); const rz = OCR.interpret(z);
+    if (OCR.thin(res)){ try { const z = await exeApi("/api/ocr", {image: b64, zoom: true}, opts.signal); const rz = OCR.interpret(z); OCR.last.zoom = z;
       if (OCR.score(rz) > OCR.score(res)){ res = rz; res.zoomed = true; } } catch(e){ if (e?.name==="AbortError") throw e; } }
-    if (S.ui.combatTips && res.screen==="combat") res.combatNote = "Combat tips need Claude Code or an API key.";
     return res;
   };
   call.limits = async () => ({maxPromptBytes: 1e6, images: {maxCount: 1, maxInputBytes: 2e7, mediaTypes: ["image/jpeg","image/png"]}});

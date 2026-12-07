@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.32";
+const APP_VERSION = "1.34";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -150,7 +150,7 @@ function hybridSample(){
 function hybridOn(){ return (S.ui.hybrid ?? true) && (P.exe?.engine==="claude-code" || P.exe?.engine==="api") && P.exe?.os==="windows"; }
 async function exeRefresh(){
   try { P.exe = await exeApi("/api/status"); } catch(e){ P.exe = {hasKey:false, err:e.message}; }
-  if (P.exe && P.exe.combatTips!=null && !!P.exe.combatTips!==!!S.ui.combatTips) exeApi("/api/ovl", {combatTips: !!S.ui.combatTips}).catch(()=>{}); // keep the exe's copy of the setting in step
+  { const want = !!S.ui.combatTips && P.exe?.engine!=="ocr"; if (P.exe && P.exe.combatTips!=null && !!P.exe.combatTips!==want) exeApi("/api/ovl", {combatTips: want}).catch(()=>{}); } // keep the exe's copy of the setting in step
   if (P.exe.engine==="ocr"){ P.sample = ocrSample(); P.imgOK = true; P.imgTypes = null; P.imgMax = 1; } // free: Windows' own text recognition
   else if (P.exe.engine){ P.sample = hybridOn() ? hybridSample() : exeSample(); P.imgOK = true; P.imgTypes = null; P.imgMax = 5; } else { P.sample = null; P.imgOK = false; }
   P.ready = true; render(); renderExe();
@@ -544,11 +544,13 @@ async function setCombatTips(on){
   if (EXE) try { await exeApi("/api/ovl", {combatTips: !!on}); } catch(e){}
   toast(on ? "Combat tips on: each turn the advisor reads the fight and suggests a play" : "Combat tips off");
 }
-document.addEventListener("change", e=>{ const t = e.target; if (t.dataset && t.dataset.combattips!=null) setCombatTips(t.checked); });
+document.addEventListener("change", e=>{ const t = e.target; if (t.dataset && t.dataset.combattips!=null) setCombatTips(t.checked);
+  if (t.dataset && t.dataset.buildpin!=null){ (S.ui.build ||= {})[S.cls] = t.value || null; save(); render(); if (OVERLAY) renderOverlayBar();
+    toast(t.value ? `Build set to ${ENGINES[S.cls][t.value][0]}: picks follow it now` : "Build: Auto (worked out from your deck)"); } });
 function combatHTML(){
   const R = run(), c = R.combatNow, fresh = c && (Date.now()-c.at < 3*60*1000) && (!c.enc || c.enc===EXL.enc);
   const head = `<div class="room-h"><span class="eyebrow">Fight${EXL.enc?` · ${esc(ENC_NAME(EXL.enc))}`:""}</span><b>This turn</b></div>`;
-  if (P.exe?.engine==="ocr" && !GL.ok) return head + `<p class="small keep-note" style="margin:6px 0">Combat tips need Claude: Windows' text reading can't plan a turn. Switch Screen reading to Claude in ⚙ to get them.</p>`;
+  if (P.exe?.engine==="ocr" && !GL.ok) return ""; // Windows reading only: no turn plans, and no nagging about it
   if (!fresh) return head + `<p class="small keep-note" style="margin:6px 0">${SHOT.busy ? "Reading the fight…" : P.sample ? "Your turn plan shows up here when your turn starts. Press Read screen (Ctrl+Shift+X) to read it now." : "Set up screenshot reading (top right) to get turn plans."}</p>`;
   return head + `<ol class="choices combatplan">${c.plan.map((x,i)=>`<li${i===0?' class="bestc"':""}>${esc(x)}</li>`).join("")}</ol>
     ${c.why?`<p class="small reason" style="margin:4px 0 0">${esc(c.why)}</p>`:""}${c.danger?`<p class="small neg" style="margin:4px 0 0">${esc(c.danger)}</p>`:""}
@@ -600,6 +602,13 @@ function renderExeLive(){
   box.innerHTML = `<span class="livedot${EXL.none||EXL.err?"":" on"}" aria-hidden="true"></span><span><b>${EXL.none?"Waiting for a run":"Live"}</b> <span class="muted">${txt}</span></span>${OVERLAY?"":`<button class="mini" type="button" data-exeoverlay>Open overlay</button>`}`;
   renderOverlayBar();
 }
+// Build: Auto (the advisor works it out) or the build you're going for; every pick then follows it.
+function buildPickHTML(){
+  const eng = ENGINES[S.cls]; if (!eng) return "";
+  const pin = pinnedBuild(), a = analyzeRun(run(), S.cls), auto = a.lead ? eng[a.lead][0] : "not set yet";
+  return `<label class="small" title="Auto: the advisor works out your build from your deck. Pick one to make every card, relic and shop choice follow it.">Build <select data-buildpin aria-label="Your build">
+    <option value="">Auto (${esc(auto)})</option>${Object.entries(eng).map(([k,v])=>`<option value="${k}"${pin===k?" selected":""}>${esc(v[0])}</option>`).join("")}</select></label>`;
+}
 function renderOverlayBar(){
   if (!OVERLAY) return; let bar = $("ovlBar");
   if (!bar){ bar = document.createElement("div"); bar.id = "ovlBar"; bar.className = "ovlbar"; document.body.prepend(bar); }
@@ -607,7 +616,7 @@ function renderOverlayBar(){
   const U = S.ui;
   bar.innerHTML = `<div class="ovl-row"><span class="livedot${live?" on":""}" aria-hidden="true"></span><b>${esc(CLASSES[S.cls].label)}</b><span>${R.hp}/${R.maxhp} HP</span><span>${R.gold} Gold</span>${R.floor?`<span>Floor ${R.floor}</span>`:""}
     <span class="ovl-acts">${P.sample?`<button class="mini primary" type="button" data-capture title="Or press Ctrl+Shift+X in the game">Read screen</button>`:""}<button class="mini" type="button" data-ovlset aria-expanded="${!!EXL.setOpen}" title="Overlay settings">⚙</button></span></div>
-    <div class="ovl-ct">${P.exe?.engine==="ocr" && !GL.ok ? `<label class="muted" title="Windows' text reading can't plan a turn. Switch Screen reading to Claude in ⚙ to use combat tips."><input type="checkbox" disabled> Combat tips <span class="small">(need Claude)</span></label>` : `<label title="Off by default. In fights it reads your screen each turn and suggests what to play (uses Claude Code or your API key each turn)."><input type="checkbox" data-combattips ${S.ui.combatTips?"checked":""}> Combat tips</label>`}</div>
+    <div class="ovl-ct">${buildPickHTML()}${P.exe?.engine==="ocr" && !GL.ok ? "" : ` <label title="Off by default. In fights it reads your screen each turn and suggests what to play (uses Claude Code or your API key each turn)."><input type="checkbox" data-combattips ${S.ui.combatTips?"checked":""}> Combat tips</label>`}</div>
     ${UPD.msg ? `<div class="ovl-stat" role="status">${esc(UPD.msg)}</div>` : UPD.info?.newer && S.ui.updSkip!==UPD.info.latest ? `<div class="ovl-stat">v${esc(UPD.info.latest)} is out. <button class="mini primary" type="button" data-updrun>Update</button> <button class="mini" type="button" data-updskip>Not now</button></div>` : ""}
     ${EXL.enc?`<div class="ovl-where">Fighting <b>${esc(ENC_NAME(EXL.enc))}</b></div>`:""}
     ${EXL.got && Date.now()-EXL.got.at < 5000 ? `<div class="ovl-got" role="status">${EXL.got.parts.map(p=>`<div><b>Got ${esc(p.n)}</b>${p.lab?` <span class="muted">(${esc(p.lab.toLowerCase())} for your deck)</span>`:""}${p.text?`<div class="small muted">${esc(p.text)}</div>`:""}</div>`).join("")}</div>` : ""}
@@ -783,13 +792,36 @@ function analyzeRun(R, cls){
   for (const c of CARDS[cls].filter(c=>c.starter)) { if (!(R.deck||{})[c.id]) { a.size+=1; addTags(c.tags,1,c.type,c.cost); if (c.type==="Attack") a.atk-=1; } }
   for (const rid of R.relics||[]){ const r = BY[rid]; if (!r) continue;
     for (const t of r.tags){ const k=t.slice(1); if (t[0]==="+"&&k in a.gen) a.gen[k]+=1.5; if (t[0]==="*"&&k in a.pay) a.pay[k]+=1; } }
-  a.eng = {}; for (const k in eng) a.eng[k] = a.gen[k] + 1.5*a.pay[k];
+  // which of your cards make up each engine (named in the advice), and the cards that define one
+  a.by = {}; a.keys = {}; for (const k in eng){ a.by[k] = {gen:[], pay:[]}; a.keys[k] = 0; }
+  for (const [id,n] of Object.entries(R.deck||{})){ const c = BY[id] || BY["C:"+id]; if (!c) continue;
+    for (const t of c.tags){ const k = t.slice(1); if (!(k in eng)) continue; if (t[0]==="+") a.by[k].gen.push(c.name); if (t[0]==="*") a.by[k].pay.push(c.name); }
+    for (const k in eng) if ((KEY_CARDS[cls]?.[k]||[]).includes(c.name)) a.keys[k] += n; }
+  // An engine's strength: its pieces, its payoffs, and the cards a deck is built around. Engines whose
+  // pieces do the damage themselves (Poison, Orbs, Doom...) count each piece for more: a Poison deck
+  // with no payoff yet is still a Poison deck, while a few Shivs without payoffs are just chip damage.
+  a.eng = {}; for (const k in eng) a.eng[k] = a.gen[k]*(SELF_DMG[k]||1) + 1.5*a.pay[k] + 2*a.keys[k];
   const sorted = Object.entries(a.eng).sort((x,y)=>y[1]-x[1]);
   a.lead = sorted[0][1] >= 3 ? sorted[0][0] : null;
+  a.second = sorted[1] && sorted[1][1] > 0 ? sorted[1][0] : null;
   return a;
 }
+const SELF_DMG = {psn:1.5, orb:1.3, doom:1.3, osty:1.2, forge:1.2, star:1.1};
+// the cards a build is built around: holding one says which plan you're on
+const KEY_CARDS = {
+  silent: {psn:["Noxious Fumes","Accelerant","Bubble Bubble","Outbreak","Corrosive Wave","Deadly Poison","Bouncing Flask","Mirage"],
+           shiv:["Accuracy","Infinite Blades","Blade Dance","Finisher","Knife Trap","Fan of Knives","Afterimage","Serpent Form","Phantom Blades"],
+           disc:["Tactician","Reflex","Tools of the Trade","Calculated Gamble","Acrobatics","Memento Mori","Abrasive"]},
+  ironclad: {str:["Demon Form","Inflame","Rupture","Thrash"], exh:["Feel No Pain","Dark Embrace","Corruption"], wall:["Barricade","Body Slam","Juggernaut","Unmovable"], hp:["Rupture","Inferno","Bloodletting","Hemokinesis","Crimson Mantle"], vuln:["Cruelty","Dominate","Bully"]},
+  defect: {orb:["Defragment","Capacitor","Biased Cognition","Loop"], pwr:["Creative AI","Echo Form","Synthesis"]},
+  necrobinder: {doom:["Neurosurge","No Escape"], osty:["Necro Mastery"]},
+  regent: {forge:["Sword Sage","Seeking Edge","Conqueror"], star:["Genesis","Black Hole","Seven Stars"]},
+};
+// The build you set yourself (Build: on the overlay) wins over what the advisor works out.
+const pinnedBuild = () => { const b = S.ui.build?.[S.cls]; return b && ENGINES[S.cls]?.[b] ? b : null; };
 function analyze(){
   const a = analyzeRun(run(), S.cls);
+  const pin = pinnedBuild(); if (pin){ a.auto = a.lead; a.lead = pin; a.pinned = true; }
   const tc = teamCards();
   a.tc = tc;
   a.teamDefense = tc.has("Tank") || tc.has("Hibernate") || tc.has("Legion of Bone");
@@ -848,11 +880,25 @@ const mateWith = card => teamFromSources().find(m=>m.cards.includes(card));
 const mateLabel = (m, i) => m?.host ? "Host" : `Player ${m?.slot || (i!=null ? i+2 : "")}`.trim();
 const mateName = card => { const m = mateWith(card); return m ? mateLabel(m, teamFromSources().indexOf(m)) : "A teammate"; };
 
+// A card's online stats for this act (card rewards; shops when asked), from data-online.js.
+function onlineStat(c, act, shop){
+  if (typeof ONLINE==="undefined" || !c || window.NO_ONLINE) return null;
+  const s = ONLINE[(c.colorless?"colorless":S.cls)+"|"+c.name] || ONLINE["colorless|"+c.name] || Object.entries(ONLINE).find(([k])=>k.endsWith("|"+c.name))?.[1];
+  if (!s) return null;
+  const part = s.split("/")[shop?1:0]; if (!part) return null;
+  const rows = part.split(",").filter(Boolean).map(x=>{ const [a,n,p,ac,ru] = x.split(":"); return {act:+a, n:+n, pick:+p, actwr: ac===""?null:+ac, run: ru===""?null:+ru}; });
+  if (!rows.length) return null;
+  return rows.find(r=>r.act===act) || rows.sort((x,y)=>Math.abs(x.act-act)-Math.abs(y.act-act))[0];
+}
 function scoreCard(c, a){
   const R=[]; const add=(v,why)=>{ if (v && why) R.push([v,why]); };
   const w = c.low ? 1.5 : 3;
   if (c.d==null) R.push([0,"No win-rate data yet"]);
   else R.push([c.d*w, `Runs that take it win ${c.d>0?"+":""}${c.d}%${c.low?" (small sample)":""}`]);
+  // This act's online numbers, for you to see. Tested on your runs, scoring with them made the picks
+  // worse than the overall win rate above (they're singleplayer; most of your runs are co-op).
+  const os = onlineStat(c, run().act);
+  if (os) R.push([0.0001, `Online, Act ${os.act}: picked ${os.pick}%${os.run!=null?`, runs that take it win ${os.run>0?"+":""}${os.run}%`:""}${os.n<3000?" (small sample)":""}`]);
   const t = c.tags, eng = ENGINES[S.cls], owned = run().deck[c.id] || 0, tc = a.tc, act = run().act;
   if (t.includes("uniq") && owned) add(-30, "A second copy adds little");
   else if (owned){
@@ -861,17 +907,34 @@ function scoreCard(c, a){
     else add(core ? -4*(owned-1) : -9*(owned-1), core ? `Copy #${owned+1}: steadier ${lab}, but each extra copy adds less` : `You already have ${owned}. Copy #${owned+1} crowds out the pieces your deck still needs`);
   }
   if (c.starter) add(-8, "Starter card: you already have one");
+  let offPlan = 0, onPlan = false;
   for (const k in eng){
     const [label] = eng[k];
     const isGen = t.includes("+"+k) || (S.cls==="defect" && k==="pwr" && c.type==="Power") || (S.cls==="defect" && k==="zero" && c.cost==="0" && c.type==="Attack");
     const isPay = t.includes("*"+k) || (S.cls==="ironclad" && k==="str" && t.includes("multi"));
-    if (isGen && a.pay[k]>0) add(Math.min(a.pay[k],3)*6, `Feeds your ${label} payoffs`);
+    // Once one engine leads, a side engine's pieces count for much less (a deck split between two
+    // plans does neither well). Act 1 stays open; from Act 2, or once you've set the build, it commits.
+    const side = a.lead && a.lead!==k && !c.coop, lead = a.lead===k, ahead = side ? a.eng[a.lead] / Math.max(1, a.eng[k]) : 1;
+    const commit = a.pinned || act>=2;
+    const sideW = !side ? 1 : a.pinned ? 0.15 : ahead >= 2 ? (commit ? 0.2 : 0.4) : ahead >= 1.3 ? (commit ? 0.45 : 0.6) : 0.85;
+    const names = xs => xs.length ? ` (${[...new Set(xs)].slice(0,3).join(", ")}${new Set(xs).size>3?"…":""})` : "";
+    if (isGen && a.pay[k]>0) add(Math.round(Math.min(a.pay[k],3)*6*sideW), `Feeds your ${label} payoffs${names(a.by[k].pay)}`);
+    // the lead engine's own pieces: more of the plan, even before it has payoffs
+    if (isGen && lead) add(a.pay[k]>0 ? 3 : (commit ? 9 : 6), a.pay[k]>0 ? `More ${label} for your plan` : `More ${label}: your plan${names(a.by[k].gen)}`);
     if (isPay && !isGen){
-      if (a.gen[k]>=2) add(Math.min(a.gen[k],4)*5, `You have ${Math.round(a.gen[k])} ${label} sources`);
+      if (a.gen[k]>=2) add(Math.round(Math.min(a.gen[k],4)*5*(lead ? 1.3 : sideW)), `Cashes in your ${Math.round(a.gen[k])} ${label} sources${names(a.by[k].gen)}`);
       else if (a.gen[k]===0) add(-12, `Nothing in your deck feeds ${label} yet`);
     }
-    if ((isGen||isPay) && a.lead && a.lead!==k && a.eng[k]===0 && !c.coop) add(-5, `Off your ${eng[a.lead][0]} plan`);
+    if ((isGen||isPay) && side && (a.pinned || ahead >= 1.3)) offPlan = Math.min(offPlan, -(commit ? 9 : 5) * (a.pinned || ahead >= 2 ? 1.5 : 1));
+    if ((isGen||isPay) && lead) onPlan = true;
   }
+  // a run-defining card (a big win-rate on its own) can still be worth a turn: half the penalty
+  if (offPlan && !onPlan) add(Math.round((c.d>=4 && !a.pinned) ? offPlan/2 : offPlan), `Off your ${eng[a.lead][0]} plan${a.pinned?" (you set it)":""}`);
+  // what the build still lacks, named for this build
+  for (const [g, gap, why] of buildNeeds(a)) if (t.includes(g)) add(5, why);
+  // no build yet: lean toward the build that wins most often for you with this character
+  if (!a.lead && typeof mineBestBuild==="function"){ const bb = mineBestBuild(S.cls); if (bb && (t.includes("+"+bb.k) || t.includes("*"+bb.k))) add(3, `Your best ${CLASSES[S.cls].label} build: ${eng[bb.k][0]} (won ${bb.w} of ${bb.n})`); } // once per card, and never for a card that also fits the plan
+  { const R0 = run(); if (t.includes("blk") && R0.maxhp && R0.hp/R0.maxhp < 0.35) add(5, "You're low on HP: more Block keeps you alive"); }
   if (t.includes("weak") && hasRelic("Paper Krane")) add(6, "Paper Krane makes Weak stronger");
   if (t.includes("vuln") && hasRelic("Paper Phrog")) add(5, "Paper Phrog makes Vulnerable stronger");
   if (t.includes("*weak")) add(a.weak>=3?Math.min(a.weak,4)*3:-6, a.weak>=3?"You apply plenty of Weak":"Not enough Weak yet");
@@ -908,12 +971,26 @@ function scoreCard(c, a){
   if (t.includes("drw") && a.gaps.draw) add(3, "Fills a gap: little card draw");
   if (t.includes("front")) add(act==1?6:act==3?-4:0, act==1?"Act 1 rewards upfront damage":"Falls off late");
   if (t.includes("aoe") && act>=2 && !a.gaps.aoe) add(2, "Act 2+ has more multi-enemy fights");
-  if (typeof mineAdjust==="function") mineAdjust(c, add); // your own runs with this card
-  let s = 50 + R.reduce((p,x)=>p+x[0],0);
-  const lean = S.asc>=7 ? 22 : 25;
-  if (a.size>=lean && s<62){ add(-5, `Your deck is ${a.size} cards, so filler dilutes it`); s-=5; }
-  return {s:Math.round(s), R};
+  // How much each kind of reason counts, learned from your own runs (see CARD_W): reasons scaled to match
+  for (const x of R){ if (x[0]===0.0001) continue; const w = CARD_W[cardWhyCat(x[1])]; if (w!=null) x[0] = Math.round(x[0]*w*10)/10; }
+  for (const [k, ok, why] of [["power", c.type==="Power", "Powers pay off in your winning runs"], ["attack", c.type==="Attack", "Your winning runs take fewer Attacks"],
+    ["cost0", String(c.cost)==="0", "Free to play"], ["cost2p", /^[2-9]/.test(String(c.cost)), "Costs 2+, harder to fit in a turn"],
+    ["act1power", act===1 && c.type==="Power", ""], ["act3power", act===3 && c.type==="Power", ""]]){
+    const v = Math.round(CARD_W[k]*10); if (ok && v) R.push([v, why || (v>0?"Good timing for a Power":"Late for a new Power")]); }
+  // Your own win rate with the card is shown but no longer moves the score: tested on runs it didn't
+  // learn from, it made the picks worse (a few runs per card is mostly luck).
+  if (typeof mineAdjust==="function") mineAdjust(c, (v, why)=>{ if (why) R.push([0.0001, why]); });
+  let s = 50 + R.reduce((p,x)=>p+(x[0]===0.0001?0:x[0]),0);
+  return {s:Math.round(s*10)/10, R:R.filter(x=>x[0]===0.0001 || Math.abs(x[0])>=0.5).map(x=>[x[0]===0.0001?0:Math.round(x[0]), x[1]])};
 }
+// Card scoring weights, fitted on every card reward in your past runs: which kinds of reasons the picks
+// in your winning runs followed (bt/fit4.py). On runs it didn't learn from, the advisor matches the
+// winning pick 51% of the time vs 44% before, and agrees 8 points more with picks that won than lost.
+const CARD_W = {"wr": 0.02, "copy": 0.5, "feeds": 0.43, "more": 0.81, "cash": 0.45, "nofeed": 0.2, "off": 0.55, "need": 0.65, "gapblk": 0.68, "gapaoe": 0.84, "gapdmg": 0.45, "gapscale": 1.07, "gapdraw": 0.75, "front": 0.35, "aoe2": 1.06, "dilute": 1.0, "team": 0.31, "other": 1.17, "power": 0.38, "skill": 0.04, "attack": -0.42, "cost0": 0.29, "cost2p": -0.23, "act1power": -0.07, "act3power": -0.12};
+const CARD_WHY = [["wr",/^Runs that take it|^No win-rate|^Online, Act/],["copy",/[Cc]opy|already have|second copy|Starter card/],["feeds",/^Feeds your/],["more",/^More /],["cash",/^Cashes in/],["nofeed",/^Nothing in your deck feeds/],["off",/^Off your/],
+  ["need",/takes turns to kill|Spreads damage|need draw|light on Block for Act|low on HP/],["gapblk",/light on Block$/],["gapaoe",/no AoE yet/],["gapdmg",/need damage/],["gapscale",/doesn't scale/],["gapdraw",/little card draw/],["front",/upfront damage|Falls off late/],["aoe2",/multi-enemy/],
+  ["team",/One for All|Blaze|Concoct|Underworld|Imitation|Midnight|Teammates|teammate|Hammer Time|Ignition|Cacophony|Flanking|Outrage|covering defense/]];
+const cardWhyCat = w => { for (const [k,re] of CARD_WHY) if (re.test(w)) return k; return "other"; };
 function scoreRelic(r, a){
   const R=[]; const add=(v,why)=>{ if (v && why) R.push([v,why]); };
   if (r.d!=null) R.push([r.d*3, `Runs that take it win ${r.d>0?"+":""}${r.d}%`]);
@@ -1182,10 +1259,10 @@ function tileHTML(it, i, best, opts={}){
       <p class="ftext">${up ? diffHTML(c.text, c.utext) : esc(c.text)}</p>
       ${c.utext && !opts.ancient ? `<button type="button" class="upgtoggle" data-offupg="${esc(c.id)}" aria-pressed="${!!it.upg}">${it.upg?"✓ Upgraded":"Upgraded?"}</button>` : ""}</div>`;
   }
-  return `<article class="tile${best?" best":""} v-${cl}" aria-label="${esc(c.name)}, ${it.est&&!c.potion?"estimate":lab}, ${it.s} points">
+  return `<article class="tile${best?" best":""} v-${cl}" aria-label="${esc(c.name)}, ${it.est&&!c.potion?"estimate":lab}, ${Math.round(it.s)} points">
     ${best?'<div class="ribbon">Best pick</div>':""}
     ${face}
-    <div class="tmeta"><span class="pill ${cl}${it.est&&!c.potion?" est":""}">${it.est&&!c.potion?"estimate":lab}</span><span class="score">#${i+1} · ${it.s} pts</span></div>
+    <div class="tmeta"><span class="pill ${cl}${it.est&&!c.potion?" est":""}">${it.est&&!c.potion?"estimate":lab}</span><span class="score">#${i+1} · ${Math.round(it.s)} pts</span></div>
     ${it.bestFor ? `<p class="bestfor${it.bestFor.me?" me":""}">${esc(it.bestFor.me ? "Best for you" : `Better for ${it.bestFor.label} (${CLASSES[it.bestFor.cls]?.label||""})`)}${it.bestFor.why?`: ${esc(it.bestFor.why)}`:""}</p>` : ""}
     <ul class="why">${top.map(li).join("")}</ul>
     ${more.length?`<details class="whymore"><summary>${more.length} more reason${more.length>1?"s":""}</summary><ul class="why">${more.map(li).join("")}</ul></details>`:""}
@@ -1206,7 +1283,7 @@ function offerHTML(it, i, best, opts={}){
     <span class="rank">${i+1}</span>
     <div><h4>${esc(it.c.name)} <span class="muted" style="font-weight:400;font-size:12px">${meta}</span></h4>
       <div class="muted" style="font-size:12.5px">${esc(it.c.text)}</div><ul>${reasons}</ul></div>
-    <div><span class="pill ${cl}${it.est&&!it.c.potion?" est":""}">${it.est&&!it.c.potion?"estimate":lab}</span><div class="score">${it.s} pts</div>
+    <div><span class="pill ${cl}${it.est&&!it.c.potion?" est":""}">${it.est&&!it.c.potion?"estimate":lab}</span><div class="score">${Math.round(it.s)} pts</div>
       <button class="mini" style="margin-top:6px" data-took="${esc(it.c.id)}" data-src="${opts.ancient?"a":"o"}" type="button">I took it</button></div>
   </div>`;
 }
@@ -1257,7 +1334,8 @@ function renderShell(){
   $("refNav").hidden = !isRef;
   const html = document.documentElement;
   html.classList.toggle("reasons", !!S.ui.why);
-  { const cb = $("combatTipsMain"); if (cb){ const off = P.exe?.engine==="ocr" && !GL.ok; cb.disabled = off; cb.closest("label").title = off ? "Combat tips need Claude: switch Screen reading to Claude" : ""; } }
+  { const cb = $("combatTipsMain"); if (cb){ const off = P.exe?.engine==="ocr" && !GL.ok; cb.disabled = off; cb.closest("label").hidden = off; } }
+  { const bp = $("buildPinMain"); if (bp) bp.innerHTML = buildPickHTML(); }
   { const slot = $("engineSlot"); if (slot){ const h = engineSelectHTML("engineMain"); if (slot.dataset.h !== h){ slot.dataset.h = h; slot.innerHTML = h; } slot.hidden = !h; } }
   document.querySelectorAll("[data-why]").forEach(b=>{ b.setAttribute("aria-pressed", !!S.ui.why); b.textContent = S.ui.why ? "Hide reasons" : "Show reasons"; });
   const M = run().map, inShop = !!(M && M.inRoom && typeof roomTypeNow==="function" && roomTypeNow(M, run())==="$");
@@ -1348,13 +1426,27 @@ function coopRelicSplit(items){
     : "Split: " + out.map(x=>`${x.p.label} → ${x.it.c.name}`).join(", ") + ".";
   return {fit, mine: items.length===1 ? (fit.get(items[0].c.id).me ? items[0].c : null) : mine, text};
 }
+// What this build needs besides more of itself: a Poison deck has to survive while Poison works and
+// spread it in group fights; Shivs need draw and payoffs; Discard needs draw to have cards to throw.
+function buildNeeds(a){
+  const out = [], act = run().act, k = a.lead;
+  if (k==="psn"){ if (a.block + run().defends*0.5 < (act>=2?5:3)) out.push(["blk","block","Poison takes turns to kill: Block buys them"]);
+    if (act>=2 && a.aoe===0) out.push(["aoe","aoe","Spreads damage in group fights (your Poison hits one enemy)"]); }
+  if (k==="shiv"){ if (a.draw < 2) out.push(["drw","draw","Shiv decks need draw to find their makers"]); }
+  if (k==="disc"){ if (a.draw < 3) out.push(["drw","draw","Discard decks need draw to have cards to throw"]); }
+  if (k && k!=="psn" && a.gaps.block && act>=2) out.push(["blk","block","Your deck is light on Block for Act 2+"]);
+  return out;
+}
 // Build crafting in one line: what the deck is turning into, what it needs next, and where this pick fits.
 function buildPlan(a){
   const eng = ENGINES[S.cls], lead = a.lead, need = [];
   if (a.gaps.damage) need.push("damage"); if (a.gaps.aoe) need.push("an AoE card"); if (a.gaps.block) need.push("Block"); if (a.gaps.draw) need.push("draw"); if (a.gaps.scale) need.push("scaling (a Power)");
   let plan;
-  if (lead){ const [lab, gl, pl_] = eng[lead], g = Math.round(a.gen[lead]), p = Math.round(a.pay[lead]);
-    plan = `Build: ${lab} (${g} ${pl(gl,g)}, ${p} ${pl(pl_,p)}). ` + (p===0 ? `Next: a ${lab} payoff to cash in.` : g < p*2 ? `Next: more ${lab} ${gl} to feed your payoffs.` : `Next: another ${lab} payoff, or quality cards.`);
+  if (lead){ const [lab, gl, pl_] = eng[lead], g = Math.round(a.gen[lead]), p = Math.round(a.pay[lead]), self = (SELF_DMG[lead]||1) > 1;
+    const cards = [...new Set([...a.by[lead].gen, ...a.by[lead].pay])].slice(0,4);
+    plan = `Build: ${lab}${a.pinned?" (set by you)":""}${cards.length?` (${cards.join(", ")})`:` (${g} ${pl(gl,g)}, ${p} ${pl(pl_,p)})`}. `
+      + (p===0 && !self ? `Next: a ${lab} payoff to cash in.` : p===0 ? `Next: more ${lab}, or a payoff to multiply it.` : g < p*2 ? `Next: more ${lab} ${gl} to feed your payoffs.` : `Next: another ${lab} payoff, or quality cards.`);
+    const nd = buildNeeds(a).map(x=>({block:"Block",aoe:"AoE",draw:"draw"})[x[1]]); for (const n of nd) if (!need.includes(n.toLowerCase()) && !need.some(x=>x.includes(n))) need.push(n);
   } else {
     const ord = Object.entries(a.eng).sort((x,y)=>y[1]-x[1]).filter(x=>x[1]>0);
     plan = ord.length ? `Build: not set yet. Leaning ${eng[ord[0][0]][0]}${ord[1]?` or ${eng[ord[1][0]][0]}`:""}. Take ${eng[ord[0][0]][1]} first, payoffs once you have 2+.` : "Build: not set yet. Take strong cards; an engine forms around your first good ones.";
@@ -2148,7 +2240,7 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
     else if ((EXL.shopTries||0) < 3){ EXL.shopTries = (EXL.shopTries||0) + 1; shotStatus("Waiting for the Merchant's wares…"); setTimeout(()=>{ if (EXL.shopAuto && EXL.room==="Merchant") exeCapture(); }, 4000); return; }
     else EXL.shopAuto = false;
   }
-  if (res && EXE) EXL.lastRead = {at: Date.now(), screen: res.screen, items: res.items, gold: res.gold, hp: res.hp, event: res.event, why: EXL.readWhy||"", engine: P.exe?.engine||""};
+  if (res && EXE) EXL.lastRead = {at: Date.now(), screen: res.screen, items: res.items, gold: res.gold, hp: res.hp, removal: res.removal_price, event: res.event, why: EXL.readWhy||"", engine: P.exe?.engine||"", cls: S.cls, ocr: res.ocr ? OCR.last : null};
   // a card reward read that finished after you'd already taken a card (or moved on): don't put the offers back
   if (res && ["card_reward","rewards"].includes(res.screen) && Math.max(EXL.cardTookAt||0, EXL.voteAt||0) > SHOT.t0 - 1500){ shotStatus(""); render(); return; }
   if (res){ shotStatus(""); applyShot(res); return; }
@@ -2386,7 +2478,7 @@ document.addEventListener("click", e=>{
   if (d.ovlset!=null){ EXL.setOpen = !EXL.setOpen; renderOverlayBar(); return; }
   if (d.ovlzoom){ S.ui.ovlZoom = Math.max(0.8, Math.min(1.4, Math.round(((S.ui.ovlZoom||1) + 0.1*+d.ovlzoom)*10)/10)); save(); renderOverlayBar(); return; }
   if (d.shotcancel!=null){ SHOT.ctl?.abort(); return; }
-  if (d.savecap!=null){ exeApi("/api/savecapture", {result: EXL.lastRead||null, overlay: OVERLAY, version: APP_VERSION}).then(j=>toast("Saved: " + j.path.split(/[\\/]/).slice(-2).join("\\"))).catch(err=>toast(err.message)); return; }
+  if (d.savecap!=null){ exeApi("/api/savecapture", {result: EXL.lastRead||null, overlay: OVERLAY, version: APP_VERSION}).then(j=>toast("Saved to " + j.path)).catch(err=>toast(err.message)); return; }
   if (d.result){ finishRun(d.result); return; }
   if (d.endskip!=null){ R.ended = false; render(); return; }
 });
@@ -2519,7 +2611,7 @@ function tipHTML(id, act){
   if (x.potion) extra = `<div class="tip-upg">${esc(x.note)}</div>`;
   if (x.relic && typeof relicEnchantNote==="function") extra += relicEnchantNote(x.name);
   if (!x.relic && !x.potion && run().ench?.[id]?.length) extra += `<div class="tip-upg">✦ Enchanted: ${run().ench[id].map(e=>esc(e.n+(e.x?" "+e.x:""))).join(", ")}</div>`;
-  const sc = scoreAny(x,a), fit = `<span class="fit ${verdict(sc.s)[0]}">${sc.s}</span> fit for your deck`;
+  const sc = scoreAny(x,a), fit = `<span class="fit ${verdict(sc.s)[0]}">${Math.round(sc.s)}</span> fit for your deck`;
   const btn = act==="rmrelic" ? `<button type="button" class="mini tip-act" data-rmrelic="${esc(id)}">Remove relic</button>` : "";
   return `<b>${esc(x.name)}</b><div class="tip-meta">${esc(meta)}</div><p>${esc(x.text)}</p>${extra}<div class="tip-foot">${wr}<span>${fit}</span></div>${btn}`;
 }

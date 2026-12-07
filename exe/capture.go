@@ -190,10 +190,37 @@ func handleShot(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(lv.shot)
 }
 
+// Saved reads go to Documents\Spire Run Advisor\captures (easy to find, and kept when the app
+// moves); ones saved next to the app by older versions are copied over the first time.
+func capturesDir() string {
+	exe, _ := os.Executable()
+	old := filepath.Join(filepath.Dir(exe), "captures")
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return old
+	}
+	dir := filepath.Join(home, "Documents", "Spire Run Advisor", "captures")
+	if es, err := os.ReadDir(old); err == nil && old != dir {
+		_ = os.MkdirAll(dir, 0o755)
+		for _, e := range es {
+			if e.IsDir() {
+				continue
+			}
+			if _, err := os.Stat(filepath.Join(dir, e.Name())); err == nil {
+				continue
+			}
+			if b, err := os.ReadFile(filepath.Join(old, e.Name())); err == nil {
+				_ = os.WriteFile(filepath.Join(dir, e.Name()), b, 0o644)
+			}
+		}
+	}
+	return dir
+}
+
 // POST /api/savecapture {"result": ...}: keeps the last capture and what the advisor made of it in
 // a "captures" folder next to the app, so a read that went wrong can be looked at later.
 func handleSaveCapture(w http.ResponseWriter, r *http.Request) {
-	body, _ := io.ReadAll(io.LimitReader(r.Body, 2<<20))
+	body, _ := io.ReadAll(io.LimitReader(r.Body, 8<<20))
 	lv.Lock()
 	shot, id := lv.shot, lv.shotID
 	lv.Unlock()
@@ -201,12 +228,7 @@ func handleSaveCapture(w http.ResponseWriter, r *http.Request) {
 		fail(w, 404, "gone", "No capture to save yet")
 		return
 	}
-	exe, err := os.Executable()
-	if err != nil {
-		fail(w, 500, "upstream_error", err.Error())
-		return
-	}
-	dir := filepath.Join(filepath.Dir(exe), "captures")
+	dir := capturesDir()
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		fail(w, 500, "upstream_error", "Couldn't make the captures folder: "+err.Error())
 		return

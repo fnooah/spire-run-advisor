@@ -27,7 +27,7 @@ function mineRecord(run){
   for (const id of me.relics||[]){ const x = SAVE_RELIC[mineId(id)]; if (x) R.relics.push(x.id); }
   const an = analyzeRun(R, cls);
   return {date: run.start*1000, seed: run.seed, cls, clsLabel: CLASSES[cls].label, result: run.win?"win":"loss", act: run.acts||1, floor: run.floors,
-    asc: run.asc||0, coop: run.players.length>1, engine: an.lead ? ENGINES[cls][an.lead][0] : "Undecided",
+    asc: run.asc||0, coop: run.players.length>1, engine: an.lead ? ENGINES[cls][an.lead][0] : "Undecided", engineKey: an.lead || null,
     cards: Object.keys(R.deck).map(id=>BY[id]?.name).filter(Boolean), relics: R.relics.map(id=>BY[id]?.name).filter(Boolean), size: an.size,
     abandoned: !!run.abandoned, killedBy: run.killedBy ? niceEnc(run.killedBy) : "", fromGame: true};
 }
@@ -104,4 +104,18 @@ function potionHint(nextType){
   if (!held.length || !/^[EB]$/.test(nextType||"")) return "";
   const good = held.slice().sort((a,b)=>(TIERV[b.tier]??0)-(TIERV[a.tier]??0)).map(p=>p.name);
   return `${nextType==="B" ? "Boss" : "Elite"} next: a good fight for ${listJoin(good.slice(0,3))}${nextType==="B" ? " (potions are worth spending on the boss)" : ""}.`;
+}
+
+// Which build wins most often for you with a character (needs 4+ finished runs with it, and beats
+// your other builds), to lean toward before your deck has picked one.
+function mineBestBuild(cls){
+  if (!MINE.runs) return null;
+  if (MINE._bb && MINE._bb.at===MINE.at && MINE._bb[cls]!==undefined) return MINE._bb[cls];
+  const by = {};
+  for (const run of MINE.runs){ if (run.abandoned) continue; const r = mineRecord(run); if (!r || r.cls!==cls || !r.engineKey) continue;
+    const e = by[r.engineKey] ||= {k:r.engineKey, n:0, w:0}; e.n++; if (r.result==="win") e.w++; }
+  const list = Object.values(by).filter(e=>e.n>=4).sort((a,b)=>(b.w+1)/(b.n+2)-(a.w+1)/(a.n+2));
+  const best = list[0] && (!list[1] || (list[0].w+1)/(list[0].n+2) > (list[1].w+1)/(list[1].n+2)) ? list[0] : null;
+  (MINE._bb && MINE._bb.at===MINE.at ? MINE._bb : (MINE._bb = {at:MINE.at}))[cls] = best;
+  return best;
 }

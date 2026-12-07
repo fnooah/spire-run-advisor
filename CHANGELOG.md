@@ -2,6 +2,22 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.34
+- **Card scoring learned from your own runs:** every card reward from your 160 past runs was replayed through the advisor. How much each kind of reason counts (fits your build, fills a gap, off your plan...) is now set by what your winning runs actually picked. On runs it didn't learn from, it matches your winning picks 51% of the time (was 44%) and agrees 8 points more with picks that won than lost (was 3; 0 in v1.32).
+- **All characters:** Ironclad's builds now include self-damage (Rupture, Bloodletting, Hemokinesis, Inferno, Crimson Mantle) and Vulnerable key cards. Ironclad went from agreeing more with losing picks to agreeing more with winning ones. Defect is still behind (too few runs to learn from yet).
+- **New reasons from your history:** Powers, free cards and AoE pay off in your winning runs; extra Attacks and 2+ cost cards less so.
+- **Fresh online stats (Untapped), by act:** shown on every card ("Online, Act 2: picked 43%, runs that take it win -2%"). They don't move the score: tested on your runs, they made picks worse (they're singleplayer stats; most of your runs are co-op).
+- **Your own per-card win rates** are still shown but no longer move the score (tested: a few runs per card is mostly luck).
+
+## v1.33
+- **Build crafting reworked:** your build is worked out from the cards a deck is built around (Noxious Fumes, Accelerant, Accuracy, Finisher...), and builds that deal their own damage (Poison) count for more than a few loose Shivs. Act 1 stays open; from Act 2 it commits, and cards for a side build drop well behind. Reasons name your cards ("Build: Poison (Outbreak, Deadly Poison, Bouncing Flask)").
+- **Set the build yourself:** a Build menu on the overlay (Auto or a build). Every card, relic and shop pick then follows it.
+- **What your build is missing:** Poison asks for Block and, from Act 2, AoE; Shivs and Discard ask for draw. Block gets a bump when your HP is low.
+- **Your own history:** before your deck has a build, it leans toward the build that wins most often for you with that character.
+- **Windows reading only:** no "need Claude" notes, no combat-tips switch, and fights aren't read every turn for nothing.
+- **Saved reads record what Windows read** (for testing the reader on your real screens) and go to Documents\Spire Run Advisor\captures; older ones are copied there.
+- Smaller: upgraded "+" cards read correctly, a price read twice is kept once, and card text it can't place no longer shows in the shop.
+
 ## v1.32
 - **Card rewards clear when you take one:** a screen read that finished after you'd picked a card no longer puts the offers back.
 - **New act Ancients are read automatically** (like Neow), looking again if the offers aren't up yet.
