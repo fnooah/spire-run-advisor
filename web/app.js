@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.36";
+const APP_VERSION = "1.37";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -633,6 +633,7 @@ function renderOverlayBar(){
       <label><input type="checkbox" data-ovlwhy ${U.why?"checked":""}> Reasons</label>
       ${engineSelectHTML()}
       ${P.exe?.engine?`<label title="When a card reward, shop, chest or Neow appears, the advisor reads the screen by itself"><input type="checkbox" data-autoread ${P.exe?.autoRead===false?"":"checked"}> Read rewards, shops, chests and Neow by themselves</label>`:""}
+      ${P.exe?.os==="windows"?`<label title="About 10 seconds after Slay the Spire 2 closes, the advisor and the overlay close too"><input type="checkbox" data-quitgame ${P.exe?.quitWithGame===false?"":"checked"}> Close with the game</label>`:""}
       ${P.exe?.os==="windows"?`<label title="The overlay disappears when a fight starts and comes back for the rewards"><input type="checkbox" data-ovlfights ${P.exe?.ovlKeepFights?"":"checked"}> Hide in fights</label>`:""}
       <label>See-through <input type="range" min="90" max="255" step="5" value="${P.exe?.ovlAlpha||238}" data-ovlalpha aria-label="Overlay opacity"></label>
       <span>Text <button class="mini" type="button" data-ovlzoom="-1" aria-label="Smaller text">A−</button><button class="mini" type="button" data-ovlzoom="1" aria-label="Bigger text">A+</button></span>
@@ -2507,6 +2508,7 @@ document.addEventListener("change", e=>{
       toast(v==="ocr" ? "Screens are now read with Windows' text recognition" : v==="hybrid" ? "Hybrid: Windows reads first, Claude only when needed" : "Screens are now read with Claude"); }).catch(err=>toast(err.message)); return; }
   if (t.dataset?.ovlcompact!=null){ S.ui.ovlCompact = t.checked; save(); applyOvlLook(); return; }
   if (t.dataset?.ovlwhy!=null){ S.ui.why = t.checked; render(); return; }
+  if (t.dataset?.quitgame!=null){ exeApi("/api/ovl", {quitWithGame: t.checked}).then(j=>{ if (P.exe) P.exe.quitWithGame = j.quitWithGame; toast(j.quitWithGame ? "The advisor closes when the game closes" : "The advisor stays open after the game closes"); }).catch(err=>toast(err.message)); return; }
   if (t.dataset?.autoread!=null){ exeApi("/api/ovl", {autoRead: t.checked}).then(j=>{ if (P.exe) P.exe.autoRead = j.autoRead; }).catch(err=>toast(err.message)); return; }
   if (t.dataset?.ovlfights!=null){ exeApi("/api/ovl", {keepInFights: !t.checked}).then(j=>{ if (P.exe) P.exe.ovlKeepFights = j.keepInFights; }).catch(err=>toast(err.message)); return; }
   if (t.dataset?.ovlalpha!=null){ const a = +t.value; exeApi("/api/ovl", {alpha:a}).then(j=>{ if (P.exe) P.exe.ovlAlpha = j.alpha; }).catch(err=>toast(err.message)); return; }

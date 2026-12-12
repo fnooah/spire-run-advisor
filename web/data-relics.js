@@ -282,15 +282,15 @@ The Boot|shared|Event|Whenever you would deal 4 or less unblocked attack damage,
 The Chosen Cheese|shared|Event|At the end of combat, gain 1 Max HP.|||1
 Wongo's Mystery Ticket|shared|Event|Receive 3 random Relics after 5 combats.|||2
 Wongo Customer Appreciation Badge|shared|Event|Does nothing.|||0
-Fake Anchor|shared|Event|A fake from the Fake Merchant: start each combat with 4 Block.|||0
-Fake Blood Vial|shared|Event|A fake from the Fake Merchant: at the start of each combat, heal 1 HP.|||0
-Fake Happy Flower|shared|Event|A fake from the Fake Merchant: every 5 turns, gain Energy.|||0
-Fake Lee's Waffle|shared|Event|A fake from the Fake Merchant: upon pickup, heal 10% of your HP.|||0
-Fake Mango|shared|Event|A fake from the Fake Merchant: upon pickup, raise your Max HP by 3.|||0
-Fake Orichalcum|shared|Event|A fake from the Fake Merchant: if you end your turn without Block, gain 3 Block.|||0
-Fake Snecko Eye|shared|Event|A fake from the Fake Merchant: start each combat Confused.|||-1
+Fake Anchor|shared|Event|A fake from the Fake Merchant: start each combat with 4 Block.||blk|2
+Fake Blood Vial|shared|Event|A fake from the Fake Merchant: at the start of each combat, heal 1 HP.|||1
+Fake Happy Flower|shared|Event|A fake from the Fake Merchant: every 5 turns, gain Energy.|||1
+Fake Lee's Waffle|shared|Event|A fake from the Fake Merchant: upon pickup, heal 10% of your HP.|||1
+Fake Mango|shared|Event|A fake from the Fake Merchant: upon pickup, raise your Max HP by 3.|||2
+Fake Orichalcum|shared|Event|A fake from the Fake Merchant: if you end your turn without Block, gain 3 Block.||blk|1
+Fake Snecko Eye|shared|Event|A fake from the Fake Merchant: start each combat Confused.|||-4
 Fake Strike Dummy|shared|Event|A fake from the Fake Merchant: cards containing "Strike" deal 1 additional damage.|||0
-Fake Merchant's Rug|shared|Event|A fake from the Fake Merchant: does nothing.|||0
+Fake Merchant's Rug|shared|Event|A fake from the Fake Merchant: does nothing.|||-6
 Fake Venerable Tea Set|shared|Event|A fake from the Fake Merchant: whenever you enter a Rest Site, start the next combat with an additional Energy.|||0
 Burning Blood|ironclad|Starter|At the end of combat, heal 6 HP.|||0
 Black Blood|ironclad|Starter|At the end of combat, heal 12 HP.|||0

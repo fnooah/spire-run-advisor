@@ -2,6 +2,12 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.37
+- **Shop prices you can't afford (red) are read:** Windows reads by brightness, and the shop's red prices are as bright as its teal background, so they went missing. In shops the advisor now also reads the red colour on its own, where those prices stand out.
+- **Shop reading fixes from your saved shop:** "Storm" is no longer found inside "Storm of Steel"; zoomed pieces Windows reads as tilted (their positions come back wrong) are skipped; a card's price has to sit right under it; stray numbers off the relic and potion rows are ignored; a garbled price gives way to a clean read of the same spot; the Gold coin read as "0" in front of a price is handled. Your saved shop now reads 12 of 13 items right (the 13th was a red price, which the new red read is for).
+- **Fake Merchant:** in the event notes (which fakes are worth it), and its stall is read as a shop of fake relics, with icons matched against the fakes only.
+- **Closes with the game:** about 10 seconds after Slay the Spire 2 closes, the advisor and overlay close too. Turn it off in the overlay's settings (Close with the game).
+
 ## v1.36
 - **Taking a card always clears the reward:** the advisor now counts each card reward you open in the game log and each one that's settled (card taken, skipped, or you moved on to the map), per player. When a reward settles, its cards clear from the overlay, and a screen read of it that finishes late is thrown away instead of putting the cards back.
 

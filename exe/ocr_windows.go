@@ -205,6 +205,17 @@ func runOCR(img image.Image) (*ocrOut, error) {
 	defer release(res)
 
 	out := &ocrOut{Width: img.Bounds().Dx(), Height: img.Bounds().Dy()}
+	// The angle Windows thinks the text is tilted by. When it isn't 0 the word boxes come back in
+	// the tilted frame, off by tens of pixels at the far side of the picture (seen on zoomed tiles
+	// with the shop's diagonal stripes).
+	var ang unsafe.Pointer
+	vcall(res, 7, uintptr(unsafe.Pointer(&ang))) // TextAngle (IReference<double>, may be null)
+	if ang != nil {
+		var v float64
+		vcall(ang, 6, uintptr(unsafe.Pointer(&v))) // Value
+		release(ang)
+		out.Angle = v
+	}
 	var lines unsafe.Pointer
 	vcall(res, 6, uintptr(unsafe.Pointer(&lines))) // Lines
 	if lines == nil {

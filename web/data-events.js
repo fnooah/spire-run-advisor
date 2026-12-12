@@ -20,6 +20,9 @@ Battleworn Dummy|3|Pick the toughest setting your deck can kill in 3 turns. Sett
 >Setting 1|Fight a 75 HP dummy. Get a potion.|potion:1 fight
 >Setting 2|Fight a 150 HP dummy. Upgrade 2 random cards.|ur2 fight
 >Setting 3|Fight a 300 HP dummy. Get a random relic.|relic fight risky
+Fake Merchant|1,2,3|Sells fakes: weak copies of real relics for about 50 Gold each. A couple are worth it; most aren't.
+>Buy a fake|Fake Mango (+3 Max HP) and Fake Anchor (4 Block each combat) are the best; Fake Lee's Waffle heals 10% if you're hurt. Skip Fake Snecko Eye (Confused) and Fake Merchant's Rug (does nothing).|
+>Proceed|Leave without buying.|
 Brain Leech|1,2|The Colorless reward can be skipped; the 1-of-5 pick can't.
 >Rip the Leech Off|Lose 5 HP. Colorless card reward (skippable).|hp:5 colorless
 >Share Knowledge|Choose 1 of 5 cards (must take one).|cardpick

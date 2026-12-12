@@ -26,6 +26,7 @@ type ocrOut struct {
 	Height int       `json:"height"`
 	Lines  []ocrLine `json:"lines"`
 	Zoomed bool      `json:"zoomed,omitempty"`
+	Angle  float64   `json:"angle,omitempty"`
 }
 
 func (l *ocrLine) box() {
@@ -68,6 +69,10 @@ func handleOCR(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Image string `json:"image"`
 		Zoom  bool   `json:"zoom"` // also read it again enlarged, in tiles (slower, more accurate)
+		// "red": read the red channel only. Windows turns colour into grey by brightness, and the shop's
+		// red prices (ones you can't afford) are about as bright as its teal background, so they vanish;
+		// in the red channel they're bright on dark, like white text.
+		Channel string `json:"channel"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 40<<20)).Decode(&in); err != nil {
 		fail(w, 400, "invalid_request", "Bad request")
@@ -82,6 +87,9 @@ func handleOCR(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		fail(w, 400, "invalid_request", "Couldn't open that picture.")
 		return
+	}
+	if in.Channel == "red" {
+		img = redChannel(img)
 	}
 	out, err := runOCR(img)
 	if err != nil {
@@ -115,6 +123,9 @@ func zoomOCR(img image.Image, out *ocrOut) {
 			res, err := runOCR(tile)
 			if err != nil {
 				return
+			}
+			if res.Angle > 0.2 || res.Angle < -0.2 { // tilted reading: its boxes don't line up, so leave this tile out
+				continue
 			}
 			for _, l := range res.Lines {
 				for i := range l.Words {
@@ -243,6 +254,21 @@ func enlarge(img image.Image, r image.Rectangle, k int) *image.RGBA {
 				out.Pix[o+ch] = stretch(a*(1-dy) + bb*dy)
 			}
 			out.Pix[o+3] = 255
+		}
+	}
+	return out
+}
+
+// The picture's red channel as a grey picture.
+func redChannel(img image.Image) *image.RGBA {
+	b := img.Bounds()
+	out := image.NewRGBA(image.Rect(0, 0, b.Dx(), b.Dy()))
+	for y := 0; y < b.Dy(); y++ {
+		for x := 0; x < b.Dx(); x++ {
+			r, _, _, _ := img.At(b.Min.X+x, b.Min.Y+y).RGBA()
+			v := byte(r >> 8)
+			i := out.PixOffset(x, y)
+			out.Pix[i], out.Pix[i+1], out.Pix[i+2], out.Pix[i+3] = v, v, v, 255
 		}
 	}
 	return out

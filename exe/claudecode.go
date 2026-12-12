@@ -348,6 +348,7 @@ func handleOvlSettings(w http.ResponseWriter, r *http.Request) {
 		Keep  *bool `json:"keepInFights"`
 		Auto  *bool `json:"autoRead"`
 		CT    *bool `json:"combatTips"`
+		Quit  *bool `json:"quitWithGame"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&in); err != nil {
 		fail(w, 400, "invalid_request", "Bad request")
@@ -369,6 +370,9 @@ func handleOvlSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Auto != nil {
 		cfg.NoAutoRead = !*in.Auto
+	}
+	if in.Quit != nil {
+		cfg.StayOpen = !*in.Quit
 	}
 	ctOn := false
 	if in.CT != nil {
@@ -393,7 +397,7 @@ func handleOvlSettings(w http.ResponseWriter, r *http.Request) {
 		fail(w, 500, "upstream_error", "Couldn't save the setting: "+err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"alpha": a, "keepInFights": keep, "autoRead": !cfg.NoAutoRead, "combatTips": cfg.CombatTips})
+	writeJSON(w, 200, map[string]any{"alpha": a, "keepInFights": keep, "autoRead": !cfg.NoAutoRead, "combatTips": cfg.CombatTips, "quitWithGame": !cfg.StayOpen})
 }
 
 // Card rewards get read automatically only when there's a way to read them.

@@ -52,6 +52,7 @@ type config struct {
 	CombatTips             bool   `json:",omitempty"` // read the fight each turn and suggest a play
 	RelayCode              string `json:",omitempty"` // co-op link: the code your group shares
 	RelayURL               string `json:",omitempty"` // a different ntfy server, if you host your own
+	StayOpen               bool   `json:",omitempty"` // false: the advisor closes itself when the game closes
 }
 
 func cfgPath() string {
@@ -261,7 +262,7 @@ func handleStatus(w http.ResponseWriter, r *http.Request) {
 	cfgMu.Lock()
 	defer cfgMu.Unlock()
 	writeJSON(w, 200, map[string]any{"hasKey": cfg.APIKey != "", "model": cfg.Model, "keyHint": keyHint(cfg.APIKey),
-		"engine": engine, "ccPath": cc, "pref": cfg.Engine, "version": version, "ovlAlpha": cfg.OvlAlpha, "ovlKeepFights": cfg.OvlKeepInFights, "autoRead": !cfg.NoAutoRead, "combatTips": cfg.CombatTips, "os": runtime.GOOS})
+		"engine": engine, "ccPath": cc, "pref": cfg.Engine, "version": version, "ovlAlpha": cfg.OvlAlpha, "ovlKeepFights": cfg.OvlKeepInFights, "autoRead": !cfg.NoAutoRead, "combatTips": cfg.CombatTips, "quitWithGame": !cfg.StayOpen, "os": runtime.GOOS})
 }
 
 func handleKey(w http.ResponseWriter, r *http.Request) {
@@ -577,6 +578,7 @@ func main() {
 	startRelay()
 	startGameLink()
 	startHotkey()
+	go watchGameExit()
 	reopenOverlay := tookOver && closeStaleOverlay()
 	go func() {
 		time.Sleep(300 * time.Millisecond)

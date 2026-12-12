@@ -137,7 +137,7 @@ async function refineIcons(res, blob){
   if (!items.length) return 0;
   let bmp; try { bmp = await createImageBitmap(blob); } catch(e){ return 0; }
   // the Fake Merchant's wares are named with "???" on screen
-  const ctx = {screen: res.screen, fake: res.items.some(it=>/\?\?\?\s*$/.test(it.name||""))}; let fixed = 0;
+  const ctx = {screen: res.screen, fake: !!res.fake || res.items.some(it=>/\?\?\?\s*$/.test(it.name||""))}; let fixed = 0;
   for (const it of items){
     const m = await matchIcon(bmp, it.box, it.kind, ctx); if (!m) continue;
     it.iconThumb = m.thumb; it.iconDesc = m.desc;
