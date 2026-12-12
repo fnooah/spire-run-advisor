@@ -5,6 +5,7 @@ package main
 // the user's cache folder, so later reads work offline.
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
@@ -107,4 +108,63 @@ func iconCacheCount() int {
 		}
 	}
 	return n
+}
+
+// Icons you've named (relics and potions in shops), kept by the app so every window shares them:
+// the overlay and the advisor page each have their own browser storage.
+var learnedMu sync.Mutex
+
+func learnedPath() string { return filepath.Join(filepath.Dir(cfgPath()), "icons_learned.json") }
+
+func handleIconsLearned(w http.ResponseWriter, r *http.Request) {
+	learnedMu.Lock()
+	defer learnedMu.Unlock()
+	all := map[string][]string{}
+	if b, err := os.ReadFile(learnedPath()); err == nil {
+		_ = json.Unmarshal(b, &all)
+	}
+	if r.Method == "POST" {
+		var in struct {
+			ID     string              `json:"id"`
+			Desc   string              `json:"desc"`
+			All    map[string][]string `json:"all"`
+			Forget bool                `json:"forget"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&in); err != nil {
+			fail(w, 400, "invalid_request", "Bad request")
+			return
+		}
+		add := func(id, d string) {
+			if id == "" || d == "" || len(d) > 8000 {
+				return
+			}
+			l := all[id]
+			for _, x := range l {
+				if x == d {
+					return
+				}
+			}
+			l = append([]string{d}, l...)
+			if len(l) > 4 {
+				l = l[:4]
+			}
+			all[id] = l
+		}
+		if in.Forget {
+			all = map[string][]string{}
+		}
+		add(in.ID, in.Desc)
+		for id, l := range in.All {
+			for i := len(l) - 1; i >= 0; i-- {
+				add(id, l[i])
+			}
+		}
+		_ = os.MkdirAll(filepath.Dir(learnedPath()), 0o700)
+		b, _ := json.Marshal(all)
+		if err := os.WriteFile(learnedPath(), b, 0o600); err != nil {
+			fail(w, 500, "upstream_error", "Couldn't save: "+err.Error())
+			return
+		}
+	}
+	writeJSON(w, 200, all)
 }

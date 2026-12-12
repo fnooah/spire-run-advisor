@@ -546,6 +546,13 @@ func main() {
 	mux.HandleFunc("/api/ocr", api("POST", handleOCR))
 	mux.HandleFunc("/api/gamelink/folder", api("POST", handleModsFolder))
 	mux.HandleFunc("/api/history", api("GET", handleHistory))
+	mux.HandleFunc("/api/icons/learned", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "POST" {
+			api("POST", handleIconsLearned)(w, r)
+			return
+		}
+		api("GET", handleIconsLearned)(w, r)
+	})
 	mux.HandleFunc("/api/gamelink/mod", api("GET", handleLinkStatus))
 	mux.HandleFunc("/api/gamelink/remove", api("POST", handleLinkRemove))
 	mux.HandleFunc("/api/handoff", api("POST", func(w http.ResponseWriter, r *http.Request) {

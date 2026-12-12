@@ -282,6 +282,12 @@ function weakestRelic(){
   return owned.map(r=>({r, spent: spent(r), v: spent(r) ? -100 : scoreRelic(r,a).s})).sort((x,y)=>x.v-y.v)[0] || null;
 }
 function weakestPotion(){ const order = {C:0, B:1, A:2, S:3}; return (run().potionIds||[]).map(id=>BY[id]).filter(Boolean).sort((x,y)=>(order[x.tier]??1)-(order[y.tier]??1))[0] || null; }
+// Every other class's cards, ranked by how well their best ones fit your deck (only the given classes, if any).
+function colorRank(a, only){
+  const COL = {ironclad:"Red", silent:"Green", defect:"Blue", regent:"Orange", necrobinder:"Pink"};
+  return Object.keys(CLASSES).filter(k=>k!==S.cls && CARDS[k] && (!only || only.includes(k))).map(k=>{ const top = CARDS[k].filter(c=>!c.starter && (S.coop||!c.coop)).map(c=>({c, s:scoreCard(c,a).s})).sort((x,y)=>y.s-x.s).slice(0,4);
+    return {k, color:COL[k], v: top.reduce((s,x)=>s+x.s,0)/Math.max(1,top.length), top: top.slice(0,3).map(x=>x.c.name)}; }).sort((x,y)=>y.v-x.v);
+}
 function bestColor(a){
   const COL = {ironclad:"Red", silent:"Green", defect:"Blue", regent:"Orange", necrobinder:"Pink"};
   return Object.keys(CLASSES).filter(k=>k!==S.cls && CARDS[k]).map(k=>{ const top = CARDS[k].filter(c=>!c.starter && (S.coop||!c.coop)).map(c=>({c, s:scoreCard(c,a).s})).sort((x,y)=>y.s-x.s).slice(0,4);

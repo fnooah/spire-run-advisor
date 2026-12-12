@@ -15,14 +15,23 @@ function iconLearned(){
 }
 function iconLearnedCount(){ return Object.values(iconLearned()).reduce((n,l)=>n+l.length, 0); }
 // Remember what an icon looked like on your screen, so next time it's recognized from your own games.
+// Kept by the app (not this window's browser storage), so the overlay and the advisor page share them.
 function learnIcon(id, desc){
   if (!id || !desc) return;
   const L = iconLearned(); const list = (L[id] ||= []);
   if (list.includes(desc)) return;
   list.unshift(desc); if (list.length > 4) list.length = 4;
   try { localStorage.setItem(LEARN_KEY, JSON.stringify(L)); } catch(e){}
+  if (EXE) exeApi("/api/icons/learned", {id, desc}).catch(()=>{});
 }
-function forgetIcons(){ ICONS.learned = {}; try { localStorage.removeItem(LEARN_KEY); } catch(e){} }
+function forgetIcons(){ ICONS.learned = {}; try { localStorage.removeItem(LEARN_KEY); } catch(e){} if (EXE) exeApi("/api/icons/learned", {forget:true}).catch(()=>{}); }
+// Fetch the icons named in any window (and hand over ones this window learned before they were shared).
+async function iconLoadLearned(){
+  if (!EXE) return;
+  try { const local = iconLearned(), mine = Object.keys(local).length && !ICONS.synced ? local : null;
+    const r = await fetch("/api/icons/learned", mine ? {method:"POST", headers:{"X-Advisor-Token": EXE.token, "Content-Type":"application/json"}, body: JSON.stringify({all: mine})} : {headers:{"X-Advisor-Token": EXE.token}});
+    if (r.ok){ ICONS.learned = await r.json() || {}; ICONS.synced = true; try { localStorage.setItem(LEARN_KEY, JSON.stringify(ICONS.learned)); } catch(e){} } } catch(e){}
+}
 
 const b64FromBytes = u8 => { let s = ""; for (let i=0;i<u8.length;i++) s += String.fromCharCode(u8[i]); return btoa(s); };
 const bytesFromB64 = b => { const s = atob(b), u = new Uint8Array(s.length); for (let i=0;i<s.length;i++) u[i] = s.charCodeAt(i); return u; };
@@ -133,6 +142,7 @@ function iconDescFor(m, id){
 // Runs after Claude reads a screenshot: checks every relic and potion it boxed against the icon art.
 async function refineIcons(res, blob){
   if (!EXE || !res?.items?.length) return 0;
+  await iconLoadLearned(); // icons you named in the other window count too
   const items = res.items.filter(it=>(it.kind==="relic"||it.kind==="potion") && Array.isArray(it.box) && it.box.length===4);
   if (!items.length) return 0;
   let bmp; try { bmp = await createImageBitmap(blob); } catch(e){ return 0; }
@@ -150,7 +160,7 @@ async function refineIcons(res, blob){
   return fixed;
 }
 // Warm up: fetch the shop icons for your character in the background, so the first shop read is quick.
-function iconPrefetch(){ if (!EXE) return; const run = async () => { await iconRefs([...iconPool("relic", "shop"), ...iconPool("potion", "shop")]); iconSelfTest(); }; setTimeout(()=>(window.requestIdleCallback || setTimeout)(run), 8000); }
+function iconPrefetch(){ if (!EXE) return; const run = async () => { await iconLoadLearned(); await iconRefs([...iconPool("relic", "shop"), ...iconPool("potion", "shop")]); iconSelfTest(); }; setTimeout(()=>(window.requestIdleCallback || setTimeout)(run), 8000); }
 // Self-test: compares every icon with every other one of its kind and notes pairs close enough
 // to be mixed up, so the matcher asks for a clearer win between those (and Status can say how it went).
 async function iconSelfTest(){

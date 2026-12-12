@@ -428,8 +428,20 @@ function renderRoomNow(a){
       body = `<p class="hero-verdict">Match your two choices:</p><p class="small muted" style="margin:0 0 6px">${esc(e.note)}</p>${ge.html}`;
     } else if (e && e.name==="Slippery Bridge" && typeof bridgeHTML==="function"){
       body = `<p class="small muted" style="margin:6px 0">${esc(e.note)}</p>${bridgeHTML(a)}`;
+    } else if (e && e.name==="Colorful Philosophers" && typeof colorRank==="function"){
+      // the colours on offer change each visit: rank the ones on screen (all five if it wasn't read)
+      const COLK = {Red:"ironclad", Green:"silent", Blue:"defect", Orange:"regent", Pink:"necrobinder"};
+      const shown = (ev.opts||[]).map(o=>o.t).filter(t=>COLK[t]), eq = (ev.opts||[]).some(o=>/equality/i.test(o.t));
+      const ranks = colorRank(a, shown.length ? shown.map(t=>COLK[t]) : null);
+      const best = ranks[0];
+      body = `<p class="hero-verdict">${best?`Pick <b>${esc(best.color)}</b>.`:"Your call."}</p><p class="small muted" style="margin:0 0 6px">${shown.length?"":"Read the screen to rank only the colours on offer. "}${esc(e.note)}</p>
+        <ol class="choices">${ranks.map((r,i)=>`<li class="${i===0?"bestc":""}"><b>${esc(r.color)}</b> <span class="muted">3 ${esc(CLASSES[r.k].label)} cards</span><div class="small muted">Best for your deck: ${esc(listJoin(r.top))}</div></li>`).join("")}
+        ${eq?`<li><b>Equality</b> <span class="muted">Obtain Prismatic Shard.</span></li>`:""}</ol>`;
     } else if (e){
-      const scored = e.choices.map(c=>({c, ...scoreChoice(c,a)}));
+      // only the options actually on screen, when the screen was read (some events show a few of many)
+      const onScreen = (ev.opts||[]).map(o=>evTextKey(o.t)).filter(Boolean);
+      const choices = onScreen.length && e.choices.some(c=>onScreen.includes(evTextKey(c.t))) ? e.choices.filter(c=>onScreen.includes(evTextKey(c.t))) : e.choices;
+      const scored = choices.map(c=>({c, ...scoreChoice(c,a)}));
       const best = scored.filter(s=>!s.blocked && s.c.spec.length).sort((x,y)=>y.v-x.v)[0];
       body = `<p class="hero-verdict">${best?`Pick <b>${esc(best.c.t)}</b>.`:"Your call."}</p><p class="small muted" style="margin:0 0 6px">${esc(e.note)}</p>
         <ol class="choices">${scored.sort((x,y)=>(!!x.blocked)-(!!y.blocked) || (y===best)-(x===best) || y.v-x.v).map(s=>`<li class="${s===best?"bestc":""}${s.blocked?" blocked":""}"><b>${esc(s.c.t)}</b> <span class="muted">${esc(s.c.e)}</span>

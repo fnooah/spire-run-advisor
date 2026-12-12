@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.37";
+const APP_VERSION = "1.38";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -2256,6 +2256,8 @@ Reply with JSON only: {"combat":{"plan":[string],"why":string,"danger":string|nu
     else if ((EXL.shopTries||0) < 3){ EXL.shopTries = (EXL.shopTries||0) + 1; shotStatus("Waiting for the Merchant's wares…"); setTimeout(()=>{ if (EXL.shopAuto && EXL.room==="Merchant") exeCapture(); }, 4000); return; }
     else EXL.shopAuto = false;
   }
+  // an automatic read on entering an event that didn't find the event (still talking, say): stay quiet
+  if (res && EXL.readWhy==="event" && res.screen!=="event"){ shotStatus(""); return; }
   if (res && EXE) EXL.lastRead = {at: Date.now(), screen: res.screen, items: res.items, gold: res.gold, hp: res.hp, removal: res.removal_price, event: res.event, why: EXL.readWhy||"", engine: P.exe?.engine||"", cls: S.cls, ocr: res.ocr ? OCR.last : null};
   // a card reward read that finished after you'd already taken a card (or moved on): don't put the offers back
   if (res && ["card_reward","rewards"].includes(res.screen) && (Math.max(EXL.cardTookAt||0, EXL.voteAt||0) > SHOT.t0 - 1500 || (EXL.readWhy==="reward" && rwSettled()))){ shotStatus(""); render(); return; }
@@ -2347,7 +2349,10 @@ function applyShot(res){
     else { R.shop.items = fresh.slice(0,SHOP_MAX); R.shop.bought = []; }
     R.shop.room = roomKey; R.shop.readAt = Date.now(); R.shop.atSave = lastSave ? (lastSave.visited_map_coords||[]).length : null;
     // relics and potions it couldn't name for sure: you pick them from a list
-    R.shop.unknown = raw.filter(i=>!(i.x && i.sure) && i.kind && (i.price||i.name||i.icon) && !(i.x && R.shop.items.some(s=>s.id===i.x.id))).slice(0, SHOP_MAX-R.shop.items.length)
+    // on a second read of the same shop, an icon you already named (same kind of item, same price) isn't asked again
+    const named = merge ? R.shop.items.filter(s=>BY[s.id]?.relic || BY[s.id]?.potion) : [];
+    const known = i => named.some(s=>Math.abs((s.price||0)-(i.price||0))<=1 && (i.kind==="potion" ? BY[s.id]?.potion : i.kind==="relic" ? BY[s.id]?.relic : false));
+    R.shop.unknown = raw.filter(i=>!(i.x && i.sure) && i.kind && (i.price||i.name||i.icon) && !(i.x && R.shop.items.some(s=>s.id===i.x.id)) && !known(i)).slice(0, SHOP_MAX-R.shop.items.length)
       .map(i=>({kind:i.kind, price: Math.max(0, Math.round(i.price||0)), icon:i.icon, guess: i.x?.id || null, read: i.x ? "" : i.name, upg: i.upg||undefined, thumb: i.thumb, desc: i.desc, guesses: (i.guesses||[]).filter(id=>id!==i.x?.id && !R.shop.items.some(s=>s.id===id)).slice(0,3)}));
     const nUnk = R.shop.unknown.length;
     if (typeof res.removal_price==="number"){ R.shop.removal = Math.max(0, Math.round(res.removal_price)); R.shop.removalAt = R.map?.visited?.length ?? null; }

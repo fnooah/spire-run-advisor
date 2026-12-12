@@ -157,6 +157,9 @@ OCR.interpret = o => {
   // an event: its title, and the choices from my event notes that show up on screen
   for (const l of body){ const e = OCR.find(I.events, l.text); if (e){
     const opts = e.choices.filter(c=>body.some(b=>OCR.norm(b.text).includes(OCR.norm(c.t.replace(/^\{[^}]*\}/,""))))).map(c=>({title:c.t.replace(/^\{[^}]*\}/,""), text:c.e, locked:false}));
+    // options from the game's own text that are on screen (ones that change each visit, like the colours)
+    const g = typeof gameEvent==="function" ? gameEvent(e.name) : null;
+    for (const o of g?.opts||[]) if (o.t && body.some(b=>OCR.norm(b.text)===OCR.norm(o.t)) && !opts.some(x=>OCR.norm(x.title)===OCR.norm(o.t))) opts.push({title:o.t, text:o.d, locked:false});
     res.screen = "event"; res.event = {name:e.name, options:opts}; return res; } }
   if (rel.length){ res.screen = "relic_choice"; res.items = rel.map(h=>({name:h.x.name, kind:"relic", sure:true})); }
   return res;

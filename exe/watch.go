@@ -334,7 +334,7 @@ func tailLog() bool {
 	lv.logPartial = append([]byte(nil), b[cut+1:]...)
 	changed := false
 	inFight := lv.enc != ""
-	rewardOpened, treasure, neow, merchant, ancient := false, false, false, false, false
+	rewardOpened, treasure, neow, merchant, ancient, event := false, false, false, false, false, false
 	for _, line := range strings.Split(string(b[:cut]), "\n") {
 		was, rooms := lv.room, lv.roomsRun
 		if parseLogLine(line) {
@@ -344,6 +344,8 @@ func tailLog() bool {
 		if lv.roomsRun != rooms {
 			if lv.actStart && lv.room == "Event" {
 				ancient = true
+			} else if lv.room == "Event" && !atNeow() {
+				event = true // an ordinary event: read which options it shows (some change each visit)
 			}
 			lv.actStart = false
 		}
@@ -373,6 +375,9 @@ func tailLog() bool {
 	}
 	if neow && lv.logReady && autoReadOn() {
 		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot("neow") }() // after Neow's opening line
+	}
+	if event && !ancient && lv.logReady && autoReadOn() {
+		go func() { time.Sleep(2500 * time.Millisecond); _, _ = takeSettledShot("event") }()
 	}
 	if ancient && lv.logReady && autoReadOn() {
 		go func() { time.Sleep(3500 * time.Millisecond); _, _ = takeSettledShot("ancient") }() // after its opening line

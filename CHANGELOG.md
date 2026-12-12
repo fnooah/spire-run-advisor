@@ -2,6 +2,12 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.38
+- **Named icons are remembered everywhere:** potions and relics you name are now kept by the app, not one window's browser storage, so the overlay knows what you named on the advisor page (and the other way round). Icons named before are carried over.
+- **No asking twice:** reading the same shop again doesn't ask about potions or relics you already named there.
+- **Events show only what's on screen:** options from the game's own text that appear on screen are read too, and the advice covers only those. Colorful Philosophers ranks the colours on offer by how well that class's best cards fit your deck.
+- **Events are read automatically** a moment after you enter one (it stays quiet if the options aren't up yet).
+
 ## v1.37
 - **Shop prices you can't afford (red) are read:** Windows reads by brightness, and the shop's red prices are as bright as its teal background, so they went missing. In shops the advisor now also reads the red colour on its own, where those prices stand out.
 - **Shop reading fixes from your saved shop:** "Storm" is no longer found inside "Storm of Steel"; zoomed pieces Windows reads as tilted (their positions come back wrong) are skipped; a card's price has to sit right under it; stray numbers off the relic and potion rows are ignored; a garbled price gives way to a clean read of the same spot; the Gold coin read as "0" in front of a price is handled. Your saved shop now reads 12 of 13 items right (the 13th was a red price, which the new red read is for).
