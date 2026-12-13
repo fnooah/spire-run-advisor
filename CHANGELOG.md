@@ -2,6 +2,9 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.39
+- **Better guesses for shop relics:** for a relic it can't name, the guesses now come only from your save's list of relics that shop can have (dropping ones already found or bought), with the best icon matches first and the rest of the list after. The Fake Merchant still guesses from the fakes only.
+
 ## v1.38
 - **Named icons are remembered everywhere:** potions and relics you name are now kept by the app, not one window's browser storage, so the overlay knows what you named on the advisor page (and the other way round). Icons named before are carried over.
 - **No asking twice:** reading the same shop again doesn't ask about potions or relics you already named there.

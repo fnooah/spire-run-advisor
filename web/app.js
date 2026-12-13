@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.38";
+const APP_VERSION = "1.39";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -476,6 +476,17 @@ async function exeCapture(){
   try { const j = await exeApi("/api/capture", {}); EXL.shotSeen = Math.max(EXL.shotSeen||0, j.id); EXL.readWhy = EXL.retryWhy || ""; EXL.retryWhy = ""; exeTakeShot(j.id, 0); }
   catch(e){ shotStatus(e.message || "Couldn't read the screen.", true); }
 }
+// Your save lists the relics a shop can have. For a relic it couldn't name, guess only from that list,
+// and fill the guesses with the listed relics not found on screen yet.
+function shopHintGuesses(u, R){
+  if (u.kind!=="relic" || R.shop.fake || res_fake(u) || typeof iconPool!=="function" || !R.relicHint) return u;
+  const pool = iconPool("relic", "shop").map(x=>x.id); if (pool.length < 3) return u;
+  const ok = new Set(pool), taken = new Set([...R.shop.items.map(s=>s.id), ...(R.shop.bought||[])]);
+  const guess = u.guess && ok.has(u.guess) && !taken.has(u.guess) ? u.guess : null;
+  const list = [...(u.guesses||[]).filter(id=>ok.has(id) && !taken.has(id)), ...pool.filter(id=>!taken.has(id))].filter((id,i,a)=>id!==guess && a.indexOf(id)===i);
+  return {...u, guess, guesses: list.slice(0, guess ? 3 : 4)};
+}
+const res_fake = u => /^R:Fake /.test(u.guess||"");
 // Marks a shop item bought (the Bought button, or a Gold drop that matches its price).
 function shopBuy(idx, paid){
   const R = run(), it = R.shop.items[idx], x = it && BY[it.id]; if (!x) return false;
@@ -2347,13 +2358,14 @@ function applyShot(res){
     const fresh = found.filter(f=>!f.x.starter).map(f=>({id:f.x.id, price: Math.max(0, Math.round(f.price||0)), upg:(f.upg && !f.x.relic && !f.x.potion)||undefined}));
     if (merge){ for (const f of fresh){ const have = R.shop.items.find(i=>i.id===f.id); if (have){ if (f.price) have.price = f.price; } else if (R.shop.items.length<SHOP_MAX && !(R.shop.bought||[]).includes(f.id)) R.shop.items.push(f); } }
     else { R.shop.items = fresh.slice(0,SHOP_MAX); R.shop.bought = []; }
-    R.shop.room = roomKey; R.shop.readAt = Date.now(); R.shop.atSave = lastSave ? (lastSave.visited_map_coords||[]).length : null;
+    R.shop.room = roomKey; R.shop.readAt = Date.now(); R.shop.fake = !!res.fake; R.shop.atSave = lastSave ? (lastSave.visited_map_coords||[]).length : null;
     // relics and potions it couldn't name for sure: you pick them from a list
     // on a second read of the same shop, an icon you already named (same kind of item, same price) isn't asked again
     const named = merge ? R.shop.items.filter(s=>BY[s.id]?.relic || BY[s.id]?.potion) : [];
     const known = i => named.some(s=>Math.abs((s.price||0)-(i.price||0))<=1 && (i.kind==="potion" ? BY[s.id]?.potion : i.kind==="relic" ? BY[s.id]?.relic : false));
     R.shop.unknown = raw.filter(i=>!(i.x && i.sure) && i.kind && (i.price||i.name||i.icon) && !(i.x && R.shop.items.some(s=>s.id===i.x.id)) && !known(i)).slice(0, SHOP_MAX-R.shop.items.length)
-      .map(i=>({kind:i.kind, price: Math.max(0, Math.round(i.price||0)), icon:i.icon, guess: i.x?.id || null, read: i.x ? "" : i.name, upg: i.upg||undefined, thumb: i.thumb, desc: i.desc, guesses: (i.guesses||[]).filter(id=>id!==i.x?.id && !R.shop.items.some(s=>s.id===id)).slice(0,3)}));
+      .map(i=>({kind:i.kind, price: Math.max(0, Math.round(i.price||0)), icon:i.icon, guess: i.x?.id || null, read: i.x ? "" : i.name, upg: i.upg||undefined, thumb: i.thumb, desc: i.desc, guesses: (i.guesses||[]).filter(id=>id!==i.x?.id && !R.shop.items.some(s=>s.id===id)).slice(0,3)}))
+      .map(u=>shopHintGuesses(u, R));
     const nUnk = R.shop.unknown.length;
     if (typeof res.removal_price==="number"){ R.shop.removal = Math.max(0, Math.round(res.removal_price)); R.shop.removalAt = R.map?.visited?.length ?? null; }
     R.shop.missed = [];
