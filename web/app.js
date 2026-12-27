@@ -2,7 +2,7 @@
 // ================= DATA =================
 const DATA_DATE = "Nov 29, 2026", PATCH = "v0.111.1";
 // Advisor version: goes up with every update, and the .exe and zip carry it in their names.
-const APP_VERSION = "1.39";
+const APP_VERSION = "1.40";
 const CLASSES = {
   ironclad:{label:"Ironclad", strikes:5, defends:4, hp:80},
   silent:{label:"Silent", strikes:5, defends:5, hp:70},
@@ -197,6 +197,7 @@ function exeLiveApply(j, first){
     if (j.room==="RestSite") setTimeout(()=>watchRest(), 0);
     if (j.room==="Merchant") setTimeout(()=>watchShop(), 0); }
   if ((j.room||"")==="Merchant" && EXL.room!=="Merchant"){ EXL.shopAuto = true; EXL.shopTries = 0; } else if ((j.room||"")!=="Merchant") EXL.shopAuto = false;
+  if ((j.room||"") !== EXL.room) EXL.roomAt = Date.now(); // when you walked into this room
   EXL.room = j.room||""; EXL.enc = j.enc||""; EXL.logOK = !!j.log; EXL.neow = !!j.neow;
   // your latest card reward settled in the game (card taken, skipped, or moved on): clear its cards
   { const id = rwMe(j), open = j.rwOpen?.[id]||0, done = j.rwDone?.[id]||0, was = EXL.rwDone;
@@ -1958,11 +1959,14 @@ function applySavePlayer(d, me, opts={}){
   if (typeof roomFromSave==="function"){ try { roomFromSave(d, me, R, prev, sameRun); } catch(e){ R.map = null; } }
   ancientTaken(R);
   const rmUsed = me.extra_fields?.card_shop_removals_used, here = (d.visited_map_coords||[]).length;
-  if (R.shop.atSave!=null && here > R.shop.atSave) clearShop(R); // you've moved on from that shop
+  // a shop read in the room you're in now stays, even when the save for walking in arrives after the read
+  const readHere = typeof EXL!=="undefined" && EXL.room==="Merchant" && (R.shop.readAt||0) >= (EXL.roomAt||Infinity);
+  if (R.shop.atSave!=null && here > R.shop.atSave && !readHere) clearShop(R); // you've moved on from that shop
   if (sameRun && prev.shop?.removalAt===here){ R.shop.removal = prev.shop.removal; R.shop.removalAt = here; }
   else if (typeof rmUsed==="number") R.shop.removal = ascRemoval(rmUsed);
   const inShop = R.map && R.map.inRoom && (typeof roomTypeNow==="function" ? roomTypeNow(R.map, R) : R.map.pts[R.map.visited[R.map.visited.length-1]]?.t)==="$";
-  if (inShop && !(sameRun && prev.map?.visited?.length===R.map.visited.length)) R.shop.items = [], R.shop.missed = [], R.shop.unknown = [];
+  if (inShop && !readHere && !(sameRun && prev.map?.visited?.length===R.map.visited.length)) R.shop.items = [], R.shop.missed = [], R.shop.unknown = [];
+  if (readHere) R.shop.atSave = here;
   const floor = hist.reduce((n,a)=>n+a.length,0);
   R.floor = floor;
   if (live){

@@ -2,6 +2,9 @@
 
 Newest first. Each version's notes also appear on its page under **Releases**.
 
+## v1.40
+- **Shop reads stay put:** a shop read in the room you're in is no longer wiped when the game's save for walking in arrives after the read (it happened almost every time with the automatic shop read, leaving only the card removal). Moving on to another room still clears it.
+
 ## v1.39
 - **Better guesses for shop relics:** for a relic it can't name, the guesses now come only from your save's list of relics that shop can have (dropping ones already found or bought), with the best icon matches first and the rest of the list after. The Fake Merchant still guesses from the fakes only.
 
